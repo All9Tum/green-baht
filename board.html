@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Green Baht · Leaderboard</title>
+<link rel="icon" href="logo-icon.png">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Prompt:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { background: #fff; }
+  .wrap { max-width: 1600px; margin: 0 auto; padding: 32px 48px; display: flex; flex-direction: column; gap: 28px; min-height: 100vh; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: clamp(28px, 3.4vw, 52px); font-weight: 700; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  .stat { background: var(--cream); border-radius: 20px; padding: 22px 26px; }
+  .stat .v { font-family: Prompt, sans-serif; font-size: clamp(30px, 3.6vw, 60px); font-weight: 700; line-height: 1.1; }
+  .stat .l { font-size: clamp(14px, 1.3vw, 20px); color: var(--grey); }
+  .body { display: grid; grid-template-columns: 2fr 1fr; gap: 24px; flex: 1; }
+  .rank { display: flex; flex-direction: column; gap: 12px; }
+  .g { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 18px; padding: 16px 22px; border-radius: 18px; border: 1px solid var(--line); }
+  .g.first { background: var(--black); color: #fff; border-color: var(--black); }
+  .g .no { font-family: Prompt, sans-serif; font-size: 36px; font-weight: 700; color: var(--gold); text-align: center; }
+  .g .name { font-family: Prompt, sans-serif; font-size: clamp(20px, 1.9vw, 30px); font-weight: 600; }
+  .g .sub { font-size: clamp(13px, 1.1vw, 17px); color: var(--grey); }
+  .g.first .sub { color: #D9D3C4; }
+  .g .score { font-family: Prompt, sans-serif; font-size: clamp(24px, 2.4vw, 40px); font-weight: 700; text-align: right; }
+  .g .score small { display: block; font-size: 14px; font-weight: 500; color: var(--grey); }
+  .g.first .score small { color: #D9D3C4; }
+  .side { background: var(--gold); border-radius: 22px; padding: 26px; display: flex; flex-direction: column; gap: 16px; align-self: start; }
+  .side h2 { margin: 0; font-size: clamp(22px, 2vw, 32px); }
+  .ts { background: #fff; border-radius: 14px; padding: 14px 18px; display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+  .ts b { font-size: clamp(16px, 1.4vw, 22px); }
+  footer { display: flex; justify-content: space-between; color: var(--grey); font-size: 14px; }
+  @media (max-width: 900px) { .body, .stats { grid-template-columns: 1fr; } .wrap { padding: 20px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div style="display:flex;align-items:center;gap:24px">
+      <img src="logo.png" alt="Central Pattana" style="height:64px">
+      <h1 id="title">Leaderboard</h1>
+    </div>
+    <span class="chip" id="mk" style="font-size:18px;padding:8px 16px"></span>
+  </header>
+  <div class="stats">
+    <div class="stat"><div class="v" id="sItems">–</div><div class="l">ชิ้นที่เปลี่ยนมือแล้ว</div></div>
+    <div class="stat"><div class="v" id="sRate">–</div><div class="l">อัตราการเปลี่ยนมือ</div></div>
+    <div class="stat"><div class="v" id="sTx">–</div><div class="l">รายการซื้อขาย</div></div>
+  </div>
+  <div class="body">
+    <div class="rank" id="rank"></div>
+    <div class="side">
+      <h2>Top Seller</h2>
+      <div id="top" style="display:flex;flex-direction:column;gap:10px"></div>
+      <div style="font-size:14px">คะแนนกลุ่ม = (ยอด G฿ รวม − คาร์บอนจาก waste) ÷ จำนวนสมาชิก</div>
+    </div>
+  </div>
+  <footer><span>Green Baht · กรีนบาท</span><span id="upd"></span></footer>
+</div>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+(function () {
+  const { api, fmt, fmtInt, pct, esc } = GB;
+  const $ = id => document.getElementById(id);
+  $('title').textContent = (window.GB_CONFIG.EVENT_NAME || '') + ' · Leaderboard';
+  async function load() {
+    try {
+      const r = await api('leaderboard');
+      const mk = $('mk'); mk.className = 'chip ' + (r.market.open ? 'open' : 'closed'); mk.innerHTML = '<span class="dot"></span>' + (r.market.open ? 'ตลาดเปิดอยู่' : 'ตลาดปิด');
+      $('sItems').textContent = fmtInt(r.itemsExchanged) + ' / ' + fmtInt(r.itemsTotal);
+      $('sRate').textContent = pct(r.itemsTotal ? r.itemsExchanged / r.itemsTotal : 0);
+      $('sTx').textContent = fmtInt(r.txCount);
+      $('rank').innerHTML = r.groups.slice(0, 10).map((g, i) =>
+        '<div class="g' + (i === 0 ? ' first' : '') + '"><div class="no">' + (i + 1) + '</div><div><div class="name">กลุ่ม ' + esc(g.group) + '</div><div class="sub">' + g.members + ' คน · ขายแล้ว ' + g.sold + '/' + (g.members * 3) + ' ชิ้น' + (g.carbon !== null ? ' · คาร์บอน −' + fmt(g.carbon) : '') + '</div></div>'
+        + '<div class="score">' + fmt(g.score) + '<small>คะแนนเฉลี่ยต่อคน</small></div></div>').join('') || '<div class="muted">ยังไม่มีข้อมูลกลุ่ม</div>';
+      $('top').innerHTML = r.topSellers.length ? r.topSellers.map((t, i) => '<div class="ts"><div><b>' + (i + 1) + '. ' + esc(t.nickname || t.name) + '</b><div class="muted" style="font-size:14px">กลุ่ม ' + esc(t.group) + '</div></div><b class="num">' + fmt(t.received) + ' G฿</b></div>').join('') : '<div class="ts">ยังไม่มีการขาย</div>';
+      $('upd').textContent = 'อัปเดต ' + new Date().toLocaleTimeString('th-TH');
+    } catch (e) { $('upd').textContent = 'เชื่อมต่อไม่ได้: ' + e.message; }
+  }
+  load(); setInterval(load, 15000);
+})();
+</script>
+</body>
+</html>

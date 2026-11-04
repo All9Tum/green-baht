@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FFFFFF">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Green Baht</title>
+<link rel="icon" href="logo-icon.png">
+<link rel="apple-touch-icon" href="logo-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Prompt:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  .phone { max-width: 480px; margin: 0 auto; min-height: 100vh; background: var(--cream); position: relative; }
+  .screen { display: none; min-height: 100vh; flex-direction: column; }
+  .screen.active { display: flex; }
+  .pad { padding: 20px; }
+  .topbar { display: flex; align-items: center; gap: 12px; padding: 18px 20px 10px; }
+  .topbar h2 { margin: 0; font-size: 20px; font-weight: 600; }
+  .iconbtn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--white); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--black); flex-shrink: 0; }
+  .gmark { width: 76px; height: 76px; border-radius: 50%; background: var(--gold); display: flex; align-items: center; justify-content: center; font-family: Prompt, sans-serif; font-weight: 700; font-size: 27px; }
+  .head { background: var(--white); border-bottom: 1px solid var(--line); border-radius: 0 0 28px 28px; padding: 20px 20px 22px; display: flex; flex-direction: column; gap: 16px; }
+  .balance { border: 1.5px solid var(--gold); background: #FBF8F1; border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 4px; }
+  .balance .amt { font-family: Prompt, sans-serif; font-size: 42px; font-weight: 600; line-height: 1.1; }
+  .balance .cur { font-family: Prompt, sans-serif; font-size: 20px; font-weight: 600; color: var(--gold-dark); }
+  .sold { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--grey); }
+  .sold i { width: 22px; height: 8px; border-radius: 4px; background: var(--line); display: inline-block; }
+  .sold i.on { background: var(--green); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .list { background: var(--white); border-radius: 16px; padding: 4px 16px; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #EEEAE0; }
+  .row:last-child { border-bottom: none; }
+  .badge { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; flex-shrink: 0; }
+  .badge.in { background: var(--green-soft); color: var(--green); }
+  .badge.out { background: #F1ECE0; color: var(--black); }
+  .row .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .row .main b { font-weight: 500; font-size: 15px; }
+  .row .main small { font-size: 12px; color: var(--grey); }
+  .row .amt { font-family: Prompt, sans-serif; font-weight: 600; font-size: 16px; white-space: nowrap; }
+  .row .amt.in { color: var(--green); }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #F1ECE0; color: var(--ink2); }
+  .closedbar { background: var(--red-soft); color: var(--red); font-size: 14px; padding: 10px 14px; border-radius: 12px; font-weight: 500; }
+  .qrcard { background: var(--white); border: 1px solid var(--line); border-radius: 22px; overflow: hidden; display: flex; flex-direction: column; align-items: center; }
+  .qrcard .band { width: 100%; background: var(--gold); padding: 11px 0; text-align: center; font-family: Prompt, sans-serif; font-weight: 600; }
+  #qr { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+  #qr img, #qr canvas { display: block; }
+  .reqbox { padding: 10px 22px; border-radius: 12px; background: var(--cream); text-align: center; }
+  #reader { width: 100%; border-radius: 18px; overflow: hidden; background: #EFEBE2; min-height: 280px; }
+  #reader video { border-radius: 18px; }
+  .who { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; background: var(--cream); }
+  .avatar { width: 46px; height: 46px; border-radius: 50%; background: var(--gold); display: flex; align-items: center; justify-content: center; font-weight: 600; flex-shrink: 0; }
+  .bigamt { font-family: Prompt, sans-serif; font-size: 40px; font-weight: 600; text-align: center; }
+  .sheet { flex: 1; background: var(--white); border-radius: 28px 28px 0 0; border-top: 1px solid var(--line); padding: 22px 20px 28px; display: flex; flex-direction: column; gap: 16px; }
+  .pin { letter-spacing: 10px; text-align: center; font-size: 22px !important; }
+  .check { width: 72px; height: 72px; border-radius: 50%; background: var(--green); display: flex; align-items: center; justify-content: center; margin: 0 auto; }
+  .slip { background: var(--white); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; }
+  .slip .band { background: var(--gold); padding: 12px 18px; display: flex; justify-content: space-between; font-weight: 600; }
+  .kv { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+  .kv span:first-child { color: var(--grey); }
+  .tabs { display: flex; gap: 8px; }
+  .tabs button { height: 40px; padding: 0 16px; border-radius: 999px; border: 1.5px solid var(--gold); background: var(--white); font-weight: 600; cursor: pointer; }
+  .tabs button.on { background: var(--gold); }
+  .results button { width: 100%; text-align: left; background: none; border: none; padding: 12px 0; border-bottom: 1px solid #EEEAE0; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+  .center { display: flex; justify-content: center; padding: 30px; }
+</style>
+</head>
+<body>
+<main class="phone" id="app">
+
+  <!-- ===== เข้าสู่ระบบ ===== -->
+  <section class="screen pad" id="s-login" style="background:#fff;gap:24px">
+    <div style="display:flex;justify-content:space-between;align-items:center;padding-top:16px">
+      <img src="logo.png" alt="Central Pattana" class="logo">
+      <span class="chip" id="loginMarket"></span>
+    </div>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:28px">
+      <div class="gmark" aria-hidden="true">G฿</div>
+      <h1 style="margin:0;font-size:32px;font-weight:600">Green Baht</h1>
+      <div class="muted" id="eventName">กรีนบาท</div>
+    </div>
+    <form id="loginForm" style="display:flex;flex-direction:column;gap:16px;margin-top:12px" autocomplete="off">
+      <label class="field">รหัสพนักงาน
+        <input id="empId" inputmode="numeric" pattern="\d{8}" maxlength="8" placeholder="ตัวเลข 8 หลัก" required>
+      </label>
+      <label class="field">PIN 6 หลัก
+        <input id="pinLogin" class="pin" type="password" inputmode="numeric" pattern="\d{6}" maxlength="6" placeholder="••••••" required>
+      </label>
+      <div class="err hidden" id="loginErr" role="alert"></div>
+      <button class="btn primary block" type="submit" id="loginBtn">เข้าสู่ระบบ</button>
+    </form>
+    <div class="muted" style="text-align:center;font-size:13px;margin-top:auto">ลืม PIN? ติดต่อทีมงานที่จุดลงทะเบียน</div>
+  </section>
+
+  <!-- ===== หน้าหลัก ===== -->
+  <section class="screen" id="s-home">
+    <div class="head">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div style="display:flex;flex-direction:column;gap:2px">
+          <span class="muted" style="font-size:13px">สวัสดี</span>
+          <b style="font-size:18px" id="hName"></b>
+          <span class="muted" style="font-size:12px" id="hMeta"></span>
+        </div>
+        <img src="logo.png" alt="Central Pattana" class="logo" style="height:34px">
+      </div>
+      <div class="balance">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span style="font-size:14px;font-weight:500">ยอดคงเหลือ</span>
+          <span class="chip" id="hMarket"></span>
+        </div>
+        <div style="display:flex;align-items:baseline;gap:8px"><span class="amt" id="hBal">–</span><span class="cur">G฿</span></div>
+        <div class="sold" id="hSold"></div>
+      </div>
+      <div class="grid2">
+        <button class="btn primary" data-go="scan">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/></svg>สแกนจ่าย</button>
+        <button class="btn" data-go="receive">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#7A6533" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h2v2h-2zM18 18h2v2h-2z"/></svg>QR รับเงิน</button>
+      </div>
+    </div>
+    <div class="pad" style="display:flex;flex-direction:column;gap:12px;flex:1">
+      <div class="closedbar hidden" id="hClosed">ตลาดยังไม่เปิดหรือปิดแล้ว ตอนนี้ดูยอดและประวัติได้อย่างเดียว</div>
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <b style="font-size:17px">รายการล่าสุด</b>
+        <div style="display:flex;gap:8px">
+          <button class="btn sm" id="refreshBtn" aria-label="รีเฟรช">รีเฟรช</button>
+          <button class="btn sm" data-go="history">ทั้งหมด</button>
+        </div>
+      </div>
+      <div class="list" id="hRecent"></div>
+      <button class="btn sm" id="logoutBtn" style="align-self:center;margin-top:auto;border-color:var(--line)">ออกจากระบบ</button>
+    </div>
+  </section>
+
+  <!-- ===== QR รับเงิน ===== -->
+  <section class="screen" id="s-receive">
+    <div class="topbar"><button class="iconbtn" data-go="home" aria-label="กลับ"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><h2>QR รับเงิน</h2></div>
+    <div class="pad" style="display:flex;flex-direction:column;gap:16px;padding-top:6px">
+      <div class="qrcard">
+        <div class="band">G฿ Green Baht</div>
+        <div style="padding:20px;display:flex;flex-direction:column;align-items:center;gap:12px">
+          <div id="qr" role="img" aria-label="QR code สำหรับรับเงิน"></div>
+          <div style="text-align:center"><b style="font-size:18px" id="rName"></b><div class="muted" style="font-size:13px" id="rId"></div></div>
+          <div class="reqbox" id="rReq"></div>
+        </div>
+      </div>
+      <form id="reqForm" class="card" style="padding:16px;display:flex;flex-direction:column;gap:12px">
+        <div class="grid2">
+          <label class="field">ราคา (G฿)
+            <input id="reqAmt" type="number" inputmode="numeric" min="1" step="1" placeholder="ไม่กำหนด">
+          </label>
+          <label class="field">จำนวนชิ้น
+            <select id="reqItems"></select>
+          </label>
+        </div>
+        <div class="grid2">
+          <button class="btn primary" type="submit">อัปเดต QR</button>
+          <button class="btn" type="button" id="reqClear">ล้างราคา</button>
+        </div>
+      </form>
+      <div class="muted" style="font-size:13px;text-align:center" id="rHint">ให้ผู้ซื้อสแกน QR นี้ เงินเข้าแล้วจะแจ้งที่หน้านี้</div>
+    </div>
+  </section>
+
+  <!-- ===== สแกนจ่าย ===== -->
+  <section class="screen" id="s-scan">
+    <div class="topbar"><button class="iconbtn" data-go="home" aria-label="ปิด"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><h2>สแกนจ่าย</h2></div>
+    <div class="pad" style="display:flex;flex-direction:column;gap:14px;padding-top:6px">
+      <div id="reader"></div>
+      <div class="muted" style="text-align:center;font-size:14px" id="scanMsg">จัด QR รับเงินของผู้ขายให้อยู่ในกรอบ</div>
+      <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:10px">
+        <b>สแกนไม่ได้? ค้นหาผู้รับ</b>
+        <form id="searchForm" style="display:flex;gap:8px">
+          <input id="searchQ" style="flex:1;height:48px;border-radius:12px;border:1px solid #D6CFBE;background:#FAF8F3;padding:0 14px" placeholder="ชื่อ ชื่อเล่น หรือรหัสพนักงาน" aria-label="ค้นหาผู้รับ">
+          <button class="btn primary" type="submit">ค้นหา</button>
+        </form>
+        <div class="results" id="searchRes"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== ยืนยันการจ่าย ===== -->
+  <section class="screen" id="s-pay">
+    <div class="topbar"><button class="iconbtn" data-go="scan" aria-label="ย้อนกลับ"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><h2>ยืนยันการจ่าย</h2></div>
+    <form class="sheet" id="payForm" autocomplete="off">
+      <div class="who">
+        <div class="avatar" id="pAvatar"></div>
+        <div style="flex:1;display:flex;flex-direction:column;gap:1px">
+          <span class="muted" style="font-size:12px">จ่ายให้</span>
+          <b id="pName"></b>
+          <span class="muted" style="font-size:12px" id="pMeta"></span>
+        </div>
+      </div>
+      <div class="grid2">
+        <label class="field">จำนวนเงิน (G฿)
+          <input id="pAmt" type="number" inputmode="numeric" min="1" step="1" required>
+        </label>
+        <label class="field">จำนวนชิ้น
+          <select id="pItems"></select>
+        </label>
+      </div>
+      <div class="muted" style="font-size:13px;text-align:center" id="pAfter"></div>
+      <label class="field">บันทึก (ไม่บังคับ)
+        <input id="pNote" maxlength="100" placeholder="เช่น เสื้อแจ็กเก็ต">
+      </label>
+      <label class="field">ใส่ PIN เพื่อยืนยัน
+        <input id="pPin" class="pin" type="password" inputmode="numeric" pattern="\d{6}" maxlength="6" placeholder="••••••" required>
+      </label>
+      <div class="err hidden" id="payErr" role="alert"></div>
+      <button class="btn primary block" type="submit" id="payBtn" style="margin-top:auto">ยืนยันการจ่าย</button>
+    </form>
+  </section>
+
+  <!-- ===== สลิป ===== -->
+  <section class="screen pad" id="s-slip" style="gap:20px;padding-top:40px">
+    <div style="display:flex;flex-direction:column;align-items:center;gap:10px">
+      <div class="check"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+      <b style="font-size:22px">จ่ายสำเร็จ</b>
+    </div>
+    <div class="slip" id="slipCard"></div>
+    <div style="margin-top:auto;display:flex;flex-direction:column;gap:12px">
+      <div class="muted" style="font-size:13px;text-align:center">ต้องการเก็บสลิป แคปหน้าจอนี้ได้เลย</div>
+      <button class="btn primary block" data-go="home">กลับหน้าหลัก</button>
+    </div>
+  </section>
+
+  <!-- ===== ประวัติ ===== -->
+  <section class="screen" id="s-history">
+    <div class="topbar"><button class="iconbtn" data-go="home" aria-label="กลับ"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><h2>ประวัติรายการ</h2></div>
+    <div class="pad" style="display:flex;flex-direction:column;gap:12px;padding-top:6px">
+      <div class="tabs" role="tablist">
+        <button data-f="all" class="on">ทั้งหมด</button><button data-f="in">เงินเข้า</button><button data-f="out">เงินออก</button>
+      </div>
+      <div class="list" id="histList"><div class="center"><div class="spinner"></div></div></div>
+    </div>
+  </section>
+</main>
+
+<script src="qrcode.min.js"></script>
+<script src="html5-qrcode.min.js"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+(function () {
+  const { api, store, fmt, time, dateTime, esc, initials, toast } = GB;
+  const $ = id => document.getElementById(id);
+  const S = { token: store.get('gb_token'), user: null, market: { open: false }, recent: [], payTo: null, req: { amount: '', items: 1 }, scanner: null, pollTimer: null, seen: {}, histFilter: 'all', history: [] };
+  const MAX = 3;
+  $('eventName').textContent = 'กรีนบาท · ' + (window.GB_CONFIG.EVENT_NAME || '');
+
+  // ---------- navigation ----------
+  function go(name) {
+    if (S.screen === 'scan' && name !== 'scan') stopScan();
+    if (S.screen === 'receive' && name !== 'receive') stopPoll();
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    $('s-' + name).classList.add('active');
+    S.screen = name;
+    window.scrollTo(0, 0);
+    if (name === 'home') renderHome();
+    if (name === 'receive') openReceive();
+    if (name === 'scan') openScan();
+    if (name === 'history') loadHistory();
+  }
+  document.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) { e.preventDefault(); go(b.dataset.go); } });
+
+  function handleErr(err) {
+    if (err.expired) { logout(); toast(err.message, 'bad'); return; }
+    toast(err.message, 'bad');
+  }
+
+  function chip(el, open) { el.className = 'chip ' + (open ? 'open' : 'closed'); el.innerHTML = '<span class="dot"></span>' + (open ? 'ตลาดเปิดอยู่' : 'ตลาดปิด'); }
+
+  // ---------- login ----------
+  $('loginForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = $('loginBtn'); btn.disabled = true; btn.textContent = 'กำลังเข้าสู่ระบบ…';
+    $('loginErr').classList.add('hidden');
+    try {
+      const r = await api('login', { empId: $('empId').value.trim(), pin: $('pinLogin').value });
+      S.token = r.token; store.set('gb_token', r.token);
+      S.user = r.user; $('pinLogin').value = '';
+      await refresh(); go('home');
+    } catch (err) { $('loginErr').textContent = err.message; $('loginErr').classList.remove('hidden'); }
+    btn.disabled = false; btn.textContent = 'เข้าสู่ระบบ';
+  });
+
+  function logout() { S.token = null; store.del('gb_token'); S.user = null; go('login'); }
+  $('logoutBtn').addEventListener('click', () => { if (confirm('ออกจากระบบ?')) logout(); });
+
+  async function refresh() {
+    const r = await api('me', { token: S.token });
+    S.user = r.user; S.market = r.market; S.recent = r.recent;
+    r.recent.forEach(t => { S.seen[t.id] = 1; });
+    return r;
+  }
+
+  // ---------- home ----------
+  function txRow(t, withRefund) {
+    const isIn = t.direction === 'in';
+    const who = isIn ? (t.fromId === 'SYSTEM' ? t.fromName : 'รับจาก ' + t.fromName) : (t.toId === 'SYSTEM' ? t.toName : 'จ่ายให้ ' + t.toName);
+    const label = t.type === 'โอน' ? who : t.type + (t.note && t.note !== t.type && t.type !== 'คืนเงิน' && t.type !== 'กลับรายการ' ?' · ' + t.note : '');
+    const meta = [dateTime(t.time), t.items && t.type === 'โอน' ? t.items + ' ชิ้น' : '', t.type === 'โอน' ? t.note : '', t.id].filter(Boolean).join(' · ');
+    const status = t.status !== 'ปกติ' ? ' <span class="tag">' + esc(t.status) + '</span>' : '';
+    const refund = withRefund && isIn && t.type === 'โอน' && t.status === 'ปกติ' && S.market.open
+      ? '<button class="btn sm" data-refund="' + esc(t.id) + '" style="margin-top:6px;align-self:flex-start">คืนเงินรายการนี้</button>' : '';
+    return '<div class="row"><div class="badge ' + (isIn ? 'in' : 'out') + '" aria-hidden="true">' + (isIn ? '+' : '−') + '</div>'
+      + '<div class="main"><b>' + esc(label) + status + '</b><small>' + esc(meta) + '</small>' + refund + '</div>'
+      + '<div class="amt ' + (isIn ? 'in' : '') + '">' + (isIn ? '+' : '−') + fmt(t.amount) + '</div></div>';
+  }
+
+  function renderHome() {
+    if (!S.user) return;
+    const u = S.user;
+    $('hName').textContent = u.name + (u.nickname ? ' (' + u.nickname + ')' : '');
+    $('hMeta').textContent = 'รหัส ' + u.empId + ' · กลุ่ม ' + u.group;
+    $('hBal').textContent = fmt(u.balance);
+    chip($('hMarket'), S.market.open);
+    $('hClosed').classList.toggle('hidden', S.market.open);
+    let bars = ''; for (let i = 0; i < MAX; i++) bars += '<i class="' + (i < u.sold ? 'on' : '') + '"></i>';
+    $('hSold').innerHTML = bars + '<span>ขายแล้ว ' + u.sold + '/' + MAX + ' ชิ้น</span>';
+    $('hRecent').innerHTML = S.recent.length ? S.recent.slice(0, 5).map(t => txRow(t)).join('') : '<div class="center muted">ยังไม่มีรายการ</div>';
+  }
+  $('refreshBtn').addEventListener('click', async () => { try { await refresh(); renderHome(); toast('อัปเดตแล้ว'); } catch (e) { handleErr(e); } });
+
+  // ---------- receive ----------
+  function qrText() { return 'GB1|' + S.user.empId + '|' + (S.req.amount || '') + '|' + (S.req.items || 1); }
+  function drawQR() {
+    const el = $('qr'); el.innerHTML = '';
+    new QRCode(el, { text: qrText(), width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
+    $('rReq').innerHTML = S.req.amount
+      ? '<div class="muted" style="font-size:12px">ราคาที่ขอรับ</div><div class="num" style="font-size:26px;font-weight:600">' + fmt(S.req.amount) + ' <span style="color:var(--gold-dark)">G฿</span></div><div class="muted" style="font-size:12px">' + S.req.items + ' ชิ้น</div>'
+      : '<div class="muted" style="font-size:13px">ยังไม่กำหนดราคา ผู้ซื้อกรอกเอง · ' + S.req.items + ' ชิ้น</div>';
+  }
+  function itemOptions(sel, left, val) {
+    sel.innerHTML = '';
+    for (let i = 1; i <= Math.max(1, left); i++) sel.innerHTML += '<option value="' + i + '"' + (i === val ? ' selected' : '') + '>' + i + ' ชิ้น</option>';
+  }
+  function openReceive() {
+    const u = S.user;
+    $('rName').textContent = u.name; $('rId').textContent = 'รหัส ' + u.empId;
+    const left = MAX - u.sold;
+    S.req.items = Math.min(S.req.items, Math.max(1, left));
+    itemOptions($('reqItems'), left, S.req.items);
+    $('reqAmt').value = S.req.amount || '';
+    $('rHint').textContent = left <= 0 ? 'คุณขายครบ 3 ชิ้นแล้ว รับเงินค่าของเพิ่มไม่ได้' : 'ให้ผู้ซื้อสแกน QR นี้ เงินเข้าแล้วจะแจ้งที่หน้านี้';
+    drawQR(); startPoll();
+  }
+  $('reqForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const a = $('reqAmt').value.trim();
+    if (a && (!/^\d+$/.test(a) || Number(a) < 1)) { toast('ราคาต้องเป็นจำนวนเต็มอย่างน้อย 1', 'bad'); return; }
+    S.req.amount = a ? Number(a) : ''; S.req.items = Number($('reqItems').value); drawQR();
+  });
+  $('reqClear').addEventListener('click', () => { S.req.amount = ''; $('reqAmt').value = ''; drawQR(); });
+
+  function startPoll() {
+    stopPoll();
+    S.pollTimer = setInterval(async () => {
+      try {
+        const before = Object.assign({}, S.seen);
+        await refresh();
+        const fresh = S.recent.filter(t => !before[t.id] && t.direction === 'in' && t.type === 'โอน');
+        if (fresh.length) {
+          const t = fresh[0];
+          toast('ได้รับ ' + fmt(t.amount) + ' G฿ จาก ' + t.fromName, 'good');
+          if (navigator.vibrate) navigator.vibrate(200);
+          openReceive();
+        }
+      } catch (e) { if (e.expired) handleErr(e); }
+    }, 6000);
+  }
+  function stopPoll() { if (S.pollTimer) clearInterval(S.pollTimer); S.pollTimer = null; }
+
+  // ---------- scan ----------
+  function openScan() {
+    $('searchRes').innerHTML = ''; $('searchQ').value = '';
+    if (!S.market.open) { $('scanMsg').textContent = 'ตลาดยังไม่เปิดหรือปิดแล้ว'; }
+    if (!window.Html5Qrcode) { $('scanMsg').textContent = 'โหลดกล้องไม่สำเร็จ ใช้การค้นหาชื่อแทน'; return; }
+    S.scanner = new Html5Qrcode('reader');
+    S.scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 230, height: 230 } }, onScan, () => {})
+      .catch(() => { $('scanMsg').textContent = 'เปิดกล้องไม่ได้ อนุญาตการใช้กล้องในเบราว์เซอร์ หรือใช้การค้นหาชื่อแทน'; });
+  }
+  function stopScan() {
+    if (!S.scanner) return;
+    const s = S.scanner; S.scanner = null;
+    try { const p = s.stop(); if (p && p.then) p.then(() => { try { s.clear(); } catch (e) {} }).catch(() => {}); }
+    catch (e) { try { s.clear(); } catch (e2) {} }
+  }
+  async function onScan(text) {
+    const p = String(text).split('|');
+    if (p[0] !== 'GB1' || !/^\d{8}$/.test(p[1])) { $('scanMsg').textContent = 'QR นี้ไม่ใช่ QR รับเงิน Green Baht'; return; }
+    stopScan();
+    await choosePayee(p[1], p[2] ? Number(p[2]) : '', p[3] ? Number(p[3]) : 1);
+  }
+  $('searchForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const res = $('searchRes'); res.innerHTML = '<div class="center"><div class="spinner"></div></div>';
+    try {
+      const r = await api('search', { token: S.token, q: $('searchQ').value.trim() });
+      res.innerHTML = r.users.length ? r.users.map(u => '<button type="button" data-pick="' + esc(u.empId) + '"><b>' + esc(u.name) + (u.nickname ? ' (' + esc(u.nickname) + ')' : '') + '</b><small class="muted">รหัส ' + esc(u.empId) + ' · ' + esc(u.dept) + '</small></button>').join('') : '<div class="muted" style="padding:10px 0">ไม่พบผู้ใช้</div>';
+    } catch (err) { res.innerHTML = ''; handleErr(err); }
+  });
+  $('searchRes').addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) { stopScan(); choosePayee(b.dataset.pick, '', 1); } });
+
+  async function choosePayee(empId, amount, items) {
+    try {
+      const r = await api('lookup', { token: S.token, empId });
+      S.payTo = r.user;
+      const u = r.user;
+      $('pAvatar').textContent = initials(u.nickname || u.name);
+      $('pName').textContent = u.name + (u.nickname ? ' (' + u.nickname + ')' : '');
+      $('pMeta').textContent = 'รหัส ' + u.empId + ' · ' + (u.dept || '') + ' · ขายได้อีก ' + u.soldLeft + ' ชิ้น';
+      $('pAmt').value = amount || ''; $('pAmt').readOnly = !!amount;
+      itemOptions($('pItems'), u.soldLeft, Math.min(items || 1, Math.max(1, u.soldLeft)));
+      $('pItems').disabled = !!amount;
+      $('pNote').value = ''; $('pPin').value = ''; $('payErr').classList.add('hidden');
+      updateAfter();
+      go('pay');
+      if (u.soldLeft <= 0) { $('payErr').textContent = 'ผู้ขายคนนี้ขายครบ 3 ชิ้นแล้ว'; $('payErr').classList.remove('hidden'); }
+    } catch (err) { handleErr(err); if (S.screen === 'scan') openScan(); }
+  }
+  function updateAfter() {
+    const a = Number($('pAmt').value || 0);
+    const after = S.user.balance - a;
+    $('pAfter').textContent = 'ยอดคงเหลือ ' + fmt(S.user.balance) + ' G฿' + (a ? ' · หลังจ่าย ' + fmt(after) + ' G฿' : '');
+    $('pAfter').style.color = after < 0 ? 'var(--red)' : '';
+  }
+  $('pAmt').addEventListener('input', updateAfter);
+
+  $('payForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const btn = $('payBtn'); btn.disabled = true; btn.textContent = 'กำลังจ่าย…';
+    $('payErr').classList.add('hidden');
+    try {
+      const r = await api('pay', { token: S.token, toId: S.payTo.empId, amount: Number($('pAmt').value), items: Number($('pItems').value), note: $('pNote').value.trim(), pin: $('pPin').value });
+      $('pPin').value = '';
+      renderSlip(r.slip, r.balance);
+      refresh().catch(() => {});
+      go('slip');
+    } catch (err) {
+      if (err.expired) handleErr(err);
+      else { $('payErr').textContent = err.message; $('payErr').classList.remove('hidden'); }
+    }
+    btn.disabled = false; btn.textContent = 'ยืนยันการจ่าย';
+  });
+
+  function renderSlip(t, bal) {
+    $('slipCard').innerHTML = '<div class="band"><span class="num">G฿ Green Baht</span><span style="font-size:13px">สลิปการโอน</span></div>'
+      + '<div style="padding:20px 18px;display:flex;flex-direction:column;gap:14px">'
+      + '<div style="text-align:center"><div class="bigamt">' + fmt(t.amount) + ' <span style="color:var(--gold-dark);font-size:20px">G฿</span></div><div class="muted" style="font-size:13px">' + t.items + ' ชิ้น' + (t.note ? ' · ' + esc(t.note) : '') + '</div></div>'
+      + '<div style="background:var(--cream);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px">'
+      + '<div class="kv"><span>จาก</span><b>' + esc(t.fromName) + ' · ' + esc(t.fromId) + '</b></div>'
+      + '<div class="kv"><span>ถึง</span><b>' + esc(t.toName) + ' · ' + esc(t.toId) + '</b></div></div>'
+      + '<div style="border-top:1px dashed #DDD6C6;padding-top:12px;display:flex;flex-direction:column;gap:6px">'
+      + '<div class="kv"><span>เลขที่รายการ</span><b>' + esc(t.id) + '</b></div>'
+      + '<div class="kv"><span>วันเวลา</span><b>' + esc(dateTime(t.time)) + '</b></div>'
+      + '<div class="kv"><span>ยอดคงเหลือ</span><b>' + fmt(bal) + ' G฿</b></div></div>'
+      + '<img src="logo.png" alt="Central Pattana" style="height:32px;align-self:center"></div>';
+  }
+
+  // ---------- history ----------
+  async function loadHistory() {
+    $('histList').innerHTML = '<div class="center"><div class="spinner"></div></div>';
+    try { const r = await api('history', { token: S.token }); S.history = r.items; renderHistory(); }
+    catch (err) { handleErr(err); }
+  }
+  function renderHistory() {
+    const f = S.histFilter;
+    const items = S.history.filter(t => f === 'all' || t.direction === f);
+    $('histList').innerHTML = items.length ? items.map(t => txRow(t, true)).join('') : '<div class="center muted">ไม่มีรายการ</div>';
+  }
+  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+    S.histFilter = b.dataset.f; renderHistory();
+  }));
+  $('histList').addEventListener('click', async e => {
+    const b = e.target.closest('[data-refund]'); if (!b) return;
+    if (!confirm('คืนเงินรายการ ' + b.dataset.refund + ' ให้ผู้ซื้อเต็มจำนวน?\nโควตาชิ้นของคุณจะได้คืนด้วย')) return;
+    b.disabled = true;
+    try { await api('refund', { token: S.token, txId: b.dataset.refund }); toast('คืนเงินเรียบร้อย', 'good'); await refresh(); loadHistory(); }
+    catch (err) { b.disabled = false; handleErr(err); }
+  });
+
+  // ---------- start ----------
+  (async function start() {
+    if (S.token) {
+      try { await refresh(); go('home'); return; } catch (e) { store.del('gb_token'); S.token = null; }
+    }
+    go('login');
+    try { const r = await api('status'); chip($('loginMarket'), r.market.open); } catch (e) { $('loginMarket').classList.add('hidden'); }
+  })();
+})();
+</script>
+</body>
+</html>
