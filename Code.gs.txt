@@ -1,0 +1,659 @@
+/**
+ * Green Baht — CFRO Flea Market 2026
+ * หลังบ้าน (Google Apps Script) ผูกกับ Google Sheet ของบัญชีงานนี้
+ *
+ * ติดตั้ง: วางโค้ดนี้ใน Extensions > Apps Script แล้วรันฟังก์ชัน setup ครั้งเดียว
+ * จากนั้น Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone)
+ */
+
+// ---------------- ค่าคงที่ ----------------
+const SH = { USERS: 'Users', TX: 'Transactions', CONFIG: 'Config', IMPORT: 'Import' };
+const USER_HEAD = ['รหัสพนักงาน', 'ชื่อ-นามสกุล', 'ชื่อเล่น', 'แผนก', 'กลุ่ม', 'PIN (hash)', 'ยอดคงเหลือ', 'ขายแล้ว (ชิ้น)', 'สถานะ', 'PIN ผิด (ครั้ง)'];
+const U = { ID: 0, NAME: 1, NICK: 2, DEPT: 3, GROUP: 4, PIN: 5, BAL: 6, SOLD: 7, STATUS: 8, FAIL: 9 };
+const TX_HEAD = ['เลขที่รายการ', 'เวลา', 'ประเภท', 'รหัสผู้จ่าย', 'ชื่อผู้จ่าย', 'รหัสผู้รับ', 'ชื่อผู้รับ', 'จำนวน G฿', 'จำนวนชิ้น', 'บันทึก', 'อ้างอิงรายการ', 'สถานะ'];
+const T = { ID: 0, TIME: 1, TYPE: 2, FROM: 3, FROM_NAME: 4, TO: 5, TO_NAME: 6, AMT: 7, ITEMS: 8, NOTE: 9, REF: 10, STATUS: 11 };
+const IMPORT_HEAD = ['รหัสพนักงาน', 'ชื่อ-นามสกุล', 'ชื่อเล่น', 'แผนก', 'กลุ่ม', 'PIN'];
+const MAX_PIN_FAIL = 5;
+const TOKEN_TTL = 21600; // 6 ชั่วโมง
+const SYSTEM = 'SYSTEM';
+const TYPE = { TRANSFER: 'โอน', GRANT: 'ยอดตั้งต้น', BONUS: 'โบนัส', REFUND: 'คืนเงิน', REVERSE: 'กลับรายการ', ADJUST: 'ปรับยอด', INITIAL_ADJ: 'ปรับยอดตั้งต้น' };
+const ST = { ACTIVE: 'ปกติ', REFUNDED: 'คืนเงินแล้ว', REVERSED: 'กลับรายการแล้ว' };
+const USER_ST = { ACTIVE: 'ปกติ', LOCKED: 'ล็อก', SUSPENDED: 'ระงับ' };
+
+// ---------------- เมนูใน Google Sheet ----------------
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Green Baht')
+    .addItem('ตั้งค่าครั้งแรก (setup)', 'setup')
+    .addItem('ตั้ง/เปลี่ยนรหัสแอดมิน', 'setAdminPasswordPrompt')
+    .addItem('นำเข้ารายชื่อจากชีต Import', 'importFromMenu')
+    .addToUi();
+}
+
+/** นำเข้ารายชื่อจากชีต Import ผ่านเมนูใน Google Sheet (ไม่ต้องใช้หน้า Admin) */
+function importFromMenu() {
+  const ui = SpreadsheetApp.getUi();
+  const p = importPreview_();
+  if (p.errors.length) {
+    ui.alert('พบข้อผิดพลาด ' + p.errors.length + ' แถว กรุณาแก้ในชีต Import',
+      p.errors.slice(0, 15).map(e => 'แถว ' + e.line + ': ' + e.msg).join('\n'), ui.ButtonSet.OK);
+    return;
+  }
+  if (!p.newUsers.length && !p.existingUsers.length) { ui.alert('ชีต Import ยังว่าง'); return; }
+  let mode = 'skip';
+  if (p.existingUsers.length) {
+    const a = ui.alert('มี User name ที่อยู่ในระบบแล้ว ' + p.existingUsers.length + ' คน',
+      'กด YES = อัปเดตชื่อ/แผนก/กลุ่ม/PIN ของคนเหล่านี้\nกด NO = ข้ามคนเหล่านี้', ui.ButtonSet.YES_NO_CANCEL);
+    if (a === ui.Button.CANCEL || a === ui.Button.CLOSE) return;
+    mode = a === ui.Button.YES ? 'update' : 'skip';
+  }
+  const ok = ui.alert('ยืนยันการนำเข้า', 'ผู้ใช้ใหม่ ' + p.newUsers.length + ' คน\nข้อมูลในชีต Import (รวม PIN) จะถูกลบหลังนำเข้า', ui.ButtonSet.OK_CANCEL);
+  if (ok !== ui.Button.OK) return;
+  try {
+    const r = importCommit_({ mode });
+    ui.alert('นำเข้าเรียบร้อย', 'เพิ่ม ' + r.added + ' คน · อัปเดต ' + r.updated + ' คน · ข้าม ' + r.skipped + ' คน', ui.ButtonSet.OK);
+  } catch (e) { ui.alert('นำเข้าไม่สำเร็จ: ' + (e.userMsg || e)); }
+}
+
+/** สร้างชีตและหัวคอลัมน์ทั้งหมด รันซ้ำได้ ไม่ลบข้อมูลเดิม */
+function setup() {
+  const ss = SpreadsheetApp.getActive();
+  ensureSheet_(ss, SH.USERS, USER_HEAD, sh => {
+    sh.getRange('A:A').setNumberFormat('@');
+    sh.getRange('G:H').setNumberFormat('0.##');
+  });
+  ensureSheet_(ss, SH.TX, TX_HEAD, sh => {
+    sh.getRange('D:D').setNumberFormat('@');
+    sh.getRange('F:F').setNumberFormat('@');
+    sh.getRange('B:B').setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  });
+  ensureSheet_(ss, SH.IMPORT, IMPORT_HEAD, sh => {
+    sh.getRange('A:A').setNumberFormat('@');
+    sh.getRange('F:F').setNumberFormat('@');
+  });
+  ensureSheet_(ss, SH.CONFIG, ['ตั้งค่า', 'ค่า', 'คำอธิบาย'], sh => {
+    const defaults = [
+      ['initialBalance', 150, 'ยอดตั้งต้นต่อคน (G฿)'],
+      ['marketOpen', false, 'ตลาดเปิดอยู่หรือไม่ (แก้ผ่านหน้า Admin)'],
+      ['everOpened', false, 'ตลาดเคยเปิดแล้วหรือยัง'],
+      ['granted', false, 'แจกยอดตั้งต้นแล้วหรือยัง'],
+      ['txSeq', 0, 'เลขรายการล่าสุด (ห้ามแก้)'],
+      ['salt', Utilities.getUuid(), 'ใช้เข้ารหัส PIN (ห้ามแก้)'],
+      ['adminHash', '', 'รหัสแอดมิน (เข้ารหัสแล้ว) ตั้งผ่านเมนู Green Baht']
+    ];
+    sh.getRange(2, 1, defaults.length, 3).setValues(defaults);
+    sh.setColumnWidth(1, 160); sh.setColumnWidth(3, 420);
+  });
+  const def = ss.getSheetByName('Sheet1') || ss.getSheetByName('ชีต1');
+  if (def && ss.getSheets().length > 1 && def.getLastRow() === 0) ss.deleteSheet(def);
+  try {
+    SpreadsheetApp.getUi().alert('ตั้งค่าเรียบร้อย ขั้นต่อไป: เมนู Green Baht > ตั้ง/เปลี่ยนรหัสแอดมิน');
+  } catch (e) { Logger.log('ตั้งค่าเรียบร้อย ขั้นต่อไป: รัน setAdminPassword(\"รหัสของคุณ\")'); }
+}
+
+function ensureSheet_(ss, name, head, init) {
+  let sh = ss.getSheetByName(name);
+  if (sh) return sh;
+  sh = ss.insertSheet(name);
+  sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight('bold').setBackground('#0C0C0C').setFontColor('#FFFFFF');
+  sh.setFrozenRows(1);
+  if (init) init(sh);
+  return sh;
+}
+
+function setAdminPasswordPrompt() {
+  const ui = SpreadsheetApp.getUi();
+  const r = ui.prompt('ตั้งรหัสแอดมิน', 'อย่างน้อย 8 ตัวอักษร', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK) return;
+  const pw = r.getResponseText().trim();
+  if (pw.length < 8) { ui.alert('รหัสต้องยาวอย่างน้อย 8 ตัวอักษร'); return; }
+  setAdminPassword(pw);
+  ui.alert('ตั้งรหัสแอดมินเรียบร้อย');
+}
+
+/** ใช้รันจาก editor ได้ เช่น setAdminPassword('MySecret123') */
+function setAdminPassword(pw) {
+  setConfig_('adminHash', hash_(String(pw)));
+}
+
+// ---------------- Web API ----------------
+function doGet(e) {
+  const action = e && e.parameter && e.parameter.action;
+  return json_({ ok: true, app: 'Green Baht', time: new Date().toISOString() });
+}
+
+function doPost(e) {
+  let req = {};
+  try { req = JSON.parse(e.postData.contents || '{}'); } catch (err) { return json_({ ok: false, error: 'คำขอไม่ถูกต้อง' }); }
+  return json_(safe_(() => route_(req)));
+}
+
+function safe_(fn) {
+  try { return Object.assign({ ok: true }, fn()); }
+  catch (err) { return { ok: false, error: err && err.userMsg ? err.userMsg : 'ระบบขัดข้อง กรุณาลองใหม่', detail: err && !err.userMsg ? String(err) : undefined }; }
+}
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function fail_(msg) { const e = new Error(msg); e.userMsg = msg; throw e; }
+
+function route_(r) {
+  switch (r.action) {
+    // ผู้เล่น
+    case 'login': return login_(r);
+    case 'me': return me_(player_(r));
+    case 'lookup': return lookup_(player_(r), r);
+    case 'search': return search_(player_(r), r);
+    case 'pay': return pay_(player_(r), r);
+    case 'history': return history_(player_(r));
+    case 'refund': return refund_(player_(r), r);
+    case 'status': return { market: { open: bool_(getConfig_().marketOpen) } };
+    // แอดมิน
+    case 'adminLogin': return adminLogin_(r);
+    case 'adminDashboard': admin_(r); return adminDashboard_();
+    case 'setMarket': admin_(r); return setMarket_(r);
+    case 'grantInitial': admin_(r); return grantInitial_();
+    case 'setInitial': admin_(r); return setInitial_(r);
+    case 'bonus': admin_(r); return bonus_(r);
+    case 'reverse': admin_(r); return reverse_(r);
+    case 'adjust': admin_(r); return adjust_(r);
+    case 'resetPin': admin_(r); return resetPin_(r);
+    case 'setStatus': admin_(r); return setStatus_(r);
+    case 'findUsers': admin_(r); return findUsers_(r);
+    case 'importPreview': admin_(r); return importPreview_();
+    case 'importCommit': admin_(r); return importCommit_(r);
+    case 'txList': admin_(r); return txList_(r);
+    default: fail_('ไม่รู้จักคำสั่งนี้');
+  }
+}
+
+// ---------------- ข้อมูลพื้นฐาน ----------------
+function sheet_(name) { return SpreadsheetApp.getActive().getSheetByName(name); }
+
+function getConfig_() {
+  const vals = sheet_(SH.CONFIG).getDataRange().getValues();
+  const c = {};
+  for (let i = 1; i < vals.length; i++) c[vals[i][0]] = vals[i][1];
+  return c;
+}
+
+function setConfig_(key, value) {
+  const sh = sheet_(SH.CONFIG);
+  const vals = sh.getRange(1, 1, sh.getLastRow(), 1).getValues();
+  for (let i = 1; i < vals.length; i++) if (vals[i][0] === key) { sh.getRange(i + 1, 2).setValue(value); return; }
+  sh.appendRow([key, value, '']);
+}
+
+const bool_ = v => v === true || String(v).toUpperCase() === 'TRUE';
+const num_ = v => (v === '' || v === null || v === undefined) ? 0 : Number(v);
+const id_ = v => String(v).trim().toLowerCase();
+const USERNAME_RE = /^[a-z0-9._-]{3,30}$/;
+const USERNAME_MSG = 'User name ต้องยาว 3–30 ตัว ใช้ได้เฉพาะ a-z 0-9 . _ -';
+
+function hash_(s) {
+  const salt = getConfig_().salt || '';
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + '|' + s, Utilities.Charset.UTF_8);
+  return bytes.map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
+}
+
+function readUsers_() {
+  const sh = sheet_(SH.USERS);
+  const last = sh.getLastRow();
+  const rows = last > 1 ? sh.getRange(2, 1, last - 1, USER_HEAD.length).getValues() : [];
+  const byId = {};
+  rows.forEach((r, i) => { r[U.ID] = id_(r[U.ID]); if (r[U.ID]) byId[r[U.ID]] = { row: i + 2, r }; });
+  return { sh, rows, byId };
+}
+
+function readTx_() {
+  const sh = sheet_(SH.TX);
+  const last = sh.getLastRow();
+  const rows = last > 1 ? sh.getRange(2, 1, last - 1, TX_HEAD.length).getValues() : [];
+  // Google Sheets อาจตัดเลข 0 ข้างหน้าของ User name ที่เป็นตัวเลขล้วน (00000003 -> 3) จับคู่กลับเป็น User name จริง
+  const strip = v => v.replace(/^0+(?=\d)/, '');
+  const real = {};
+  readUsers_().rows.forEach(u => { if (u[U.ID]) real[strip(u[U.ID])] = u[U.ID]; });
+  const fix = v => { const s = id_(v); return /^\d+$/.test(s) && real[strip(s)] ? real[strip(s)] : s; };
+  rows.forEach(r => { r[T.FROM] = fix(r[T.FROM]); r[T.TO] = fix(r[T.TO]); });
+  return { sh, rows };
+}
+
+/** เขียนรายการลงชีต Transactions โดยบังคับคอลัมน์ User name (D, F) เป็นข้อความ เพื่อไม่ให้เลข 0 ข้างหน้าหาย */
+function writeTx_(txRows) {
+  if (!txRows.length) return;
+  const sh = sheet_(SH.TX);
+  const start = sh.getLastRow() + 1;
+  sh.getRange(start, T.FROM + 1, txRows.length, 1).setNumberFormat('@');
+  sh.getRange(start, T.TO + 1, txRows.length, 1).setNumberFormat('@');
+  sh.getRange(start, 1, txRows.length, TX_HEAD.length).setValues(txRows.map(r => r.map((v, i) => (i === T.FROM || i === T.TO) ? String(v) : v)));
+}
+
+function nextTxIds_(n) {
+  const c = getConfig_();
+  const start = num_(c.txSeq) + 1;
+  setConfig_('txSeq', start + n - 1);
+  const ids = [];
+  for (let i = 0; i < n; i++) ids.push('GB-' + ('000000' + (start + i)).slice(-6));
+  return ids;
+}
+
+function withLock_(fn) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) fail_('มีคนใช้งานพร้อมกันเยอะ กรุณาลองใหม่อีกครั้ง');
+  try { return fn(); } finally { SpreadsheetApp.flush(); lock.releaseLock(); }
+}
+
+function profile_(r) {
+  return { empId: r[U.ID], name: r[U.NAME], nickname: r[U.NICK], dept: r[U.DEPT], group: r[U.GROUP], balance: num_(r[U.BAL]), status: r[U.STATUS] };
+}
+
+function txOut_(t, me) {
+  return {
+    id: t[T.ID], time: t[T.TIME] instanceof Date ? t[T.TIME].toISOString() : t[T.TIME], type: t[T.TYPE],
+    fromId: t[T.FROM], fromName: t[T.FROM_NAME], toId: t[T.TO], toName: t[T.TO_NAME],
+    amount: num_(t[T.AMT]), note: t[T.NOTE], ref: t[T.REF], status: t[T.STATUS],
+    direction: me ? (t[T.TO] === me ? 'in' : 'out') : undefined
+  };
+}
+
+// ---------------- Token ----------------
+function newToken_(data) {
+  const token = Utilities.getUuid();
+  CacheService.getScriptCache().put('t:' + token, JSON.stringify(data), TOKEN_TTL);
+  return token;
+}
+
+function readToken_(token) {
+  if (!token) return null;
+  const v = CacheService.getScriptCache().get('t:' + token);
+  return v ? JSON.parse(v) : null;
+}
+
+function player_(r) {
+  const t = readToken_(r.token);
+  if (!t || t.role !== 'player') fail_('SESSION_EXPIRED');
+  return t.empId;
+}
+
+function admin_(r) {
+  const t = readToken_(r.token);
+  if (!t || t.role !== 'admin') fail_('SESSION_EXPIRED');
+}
+
+// ---------------- ผู้เล่น ----------------
+function login_(r) {
+  const empId = id_(r.empId || '');
+  const pin = String(r.pin || '');
+  if (!USERNAME_RE.test(empId)) fail_(USERNAME_MSG);
+  return withLock_(() => {
+    const { sh, byId } = readUsers_();
+    const u = byId[empId];
+    if (!u) fail_('ไม่พบ User name นี้');
+    if (u.r[U.STATUS] === USER_ST.SUSPENDED) fail_('บัญชีถูกระงับ กรุณาติดต่อทีมงาน');
+    if (u.r[U.STATUS] === USER_ST.LOCKED) fail_('บัญชีถูกล็อกเพราะใส่ PIN ผิดหลายครั้ง กรุณาติดต่อทีมงาน');
+    if (hash_(pin) !== u.r[U.PIN]) {
+      const fails = num_(u.r[U.FAIL]) + 1;
+      sh.getRange(u.row, U.FAIL + 1).setValue(fails);
+      if (fails >= MAX_PIN_FAIL) { sh.getRange(u.row, U.STATUS + 1).setValue(USER_ST.LOCKED); fail_('ใส่ PIN ผิด ' + MAX_PIN_FAIL + ' ครั้ง บัญชีถูกล็อก กรุณาติดต่อทีมงาน'); }
+      fail_('PIN ไม่ถูกต้อง (เหลืออีก ' + (MAX_PIN_FAIL - fails) + ' ครั้ง)');
+    }
+    if (num_(u.r[U.FAIL])) sh.getRange(u.row, U.FAIL + 1).setValue(0);
+    return { token: newToken_({ role: 'player', empId }), user: profile_(u.r) };
+  });
+}
+
+function me_(empId) {
+  const { byId } = readUsers_();
+  const u = byId[empId];
+  if (!u) fail_('SESSION_EXPIRED');
+  const c = getConfig_();
+  const { rows } = readTx_();
+  const mine = [];
+  for (let i = rows.length - 1; i >= 0 && mine.length < 10; i--) {
+    if (rows[i][T.FROM] === empId || rows[i][T.TO] === empId) mine.push(txOut_(rows[i], empId));
+  }
+  return { user: profile_(u.r), market: { open: bool_(c.marketOpen) }, recent: mine };
+}
+
+function history_(empId) {
+  const { rows } = readTx_();
+  const mine = [];
+  for (let i = rows.length - 1; i >= 0; i--) if (rows[i][T.FROM] === empId || rows[i][T.TO] === empId) mine.push(txOut_(rows[i], empId));
+  return { items: mine };
+}
+
+function lookup_(empId, r) {
+  const target = id_(r.empId || '');
+  const { byId } = readUsers_();
+  const u = byId[target];
+  if (!u) fail_('ไม่พบผู้รับ User name นี้');
+  if (target === empId) fail_('โอนให้ตัวเองไม่ได้');
+  return { user: { empId: u.r[U.ID], name: u.r[U.NAME], nickname: u.r[U.NICK], dept: u.r[U.DEPT], group: u.r[U.GROUP] } };
+}
+
+function search_(empId, r) {
+  const q = String(r.q || '').trim().toLowerCase();
+  if (q.length < 2) fail_('พิมพ์อย่างน้อย 2 ตัวอักษร');
+  const { rows } = readUsers_();
+  const out = [];
+  for (const x of rows) {
+    if (!x[U.ID] || x[U.ID] === empId) continue;
+    if ([x[U.ID], x[U.NAME], x[U.NICK]].some(v => String(v).toLowerCase().indexOf(q) >= 0)) out.push({ empId: x[U.ID], name: x[U.NAME], nickname: x[U.NICK], dept: x[U.DEPT] });
+    if (out.length >= 10) break;
+  }
+  return { users: out };
+}
+
+function pay_(empId, r) {
+  const toId = id_(r.toId || '');
+  const amount = Number(r.amount);
+  const note = String(r.note || '').slice(0, 100);
+  if (!Number.isInteger(amount) || amount < 1) fail_('จำนวนเงินต้องเป็นจำนวนเต็มอย่างน้อย 1 G฿');
+  if (toId === empId) fail_('โอนให้ตัวเองไม่ได้');
+  return withLock_(() => {
+    const c = getConfig_();
+    if (!bool_(c.marketOpen)) fail_('ตลาดยังไม่เปิด หรือปิดแล้ว');
+    const { sh, byId } = readUsers_();
+    const me = byId[empId], to = byId[toId];
+    if (!me) fail_('SESSION_EXPIRED');
+    if (!to) fail_('ไม่พบผู้รับ');
+    if (hash_(String(r.pin || '')) !== me.r[U.PIN]) {
+      const fails = num_(me.r[U.FAIL]) + 1;
+      sh.getRange(me.row, U.FAIL + 1).setValue(fails);
+      if (fails >= MAX_PIN_FAIL) { sh.getRange(me.row, U.STATUS + 1).setValue(USER_ST.LOCKED); fail_('ใส่ PIN ผิด ' + MAX_PIN_FAIL + ' ครั้ง บัญชีถูกล็อก กรุณาติดต่อทีมงาน'); }
+      fail_('PIN ไม่ถูกต้อง (เหลืออีก ' + (MAX_PIN_FAIL - fails) + ' ครั้ง)');
+    }
+    if (num_(me.r[U.FAIL])) sh.getRange(me.row, U.FAIL + 1).setValue(0);
+    if (me.r[U.STATUS] !== USER_ST.ACTIVE) fail_('บัญชีของคุณใช้งานไม่ได้ กรุณาติดต่อทีมงาน');
+    if (to.r[U.STATUS] === USER_ST.SUSPENDED) fail_('บัญชีผู้รับถูกระงับ');
+    const myBal = num_(me.r[U.BAL]);
+    if (myBal < amount) fail_('ยอดเงินไม่พอ (คงเหลือ ' + myBal + ' G฿)');
+    sh.getRange(me.row, U.BAL + 1).setValue(myBal - amount);
+    sh.getRange(to.row, U.BAL + 1).setValue(num_(to.r[U.BAL]) + amount);
+    const [txId] = nextTxIds_(1);
+    const now = new Date();
+    const row = [txId, now, TYPE.TRANSFER, empId, me.r[U.NAME], toId, to.r[U.NAME], amount, '', note, '', ST.ACTIVE];
+    writeTx_([row]);
+    return { slip: txOut_(row, empId), balance: myBal - amount };
+  });
+}
+
+/** ผู้ขายคืนเงินรายการที่ตัวเองได้รับ */
+function refund_(empId, r) {
+  return withLock_(() => {
+    const c = getConfig_();
+    if (!bool_(c.marketOpen)) fail_('ตลาดปิดแล้ว คืนเงินไม่ได้ กรุณาติดต่อทีมงาน');
+    return undoTransfer_(r.txId, empId, TYPE.REFUND, ST.REFUNDED);
+  });
+}
+
+function undoTransfer_(txId, mustBeReceiver, newType, newStatus) {
+  const tx = readTx_();
+  const idx = tx.rows.findIndex(x => x[T.ID] === txId);
+  if (idx < 0) fail_('ไม่พบรายการนี้');
+  const t = tx.rows[idx];
+  if (t[T.TYPE] !== TYPE.TRANSFER) fail_('กลับรายการได้เฉพาะรายการโอน');
+  if (t[T.STATUS] !== ST.ACTIVE) fail_('รายการนี้ถูกคืนหรือกลับรายการไปแล้ว');
+  if (mustBeReceiver && t[T.TO] !== mustBeReceiver) fail_('คืนเงินได้เฉพาะรายการที่คุณเป็นผู้รับ');
+  const { sh, byId } = readUsers_();
+  const payer = byId[t[T.FROM]], recv = byId[t[T.TO]];
+  const amt = num_(t[T.AMT]);
+  const recvBal = num_(recv.r[U.BAL]);
+  if (recvBal < amt) fail_('ยอดคงเหลือของผู้รับไม่พอสำหรับคืนเงิน (' + recvBal + ' G฿)');
+  sh.getRange(recv.row, U.BAL + 1).setValue(recvBal - amt);
+  sh.getRange(payer.row, U.BAL + 1).setValue(num_(payer.r[U.BAL]) + amt);
+  tx.sh.getRange(idx + 2, T.STATUS + 1).setValue(newStatus);
+  const [newId] = nextTxIds_(1);
+  const row = [newId, new Date(), newType, t[T.TO], t[T.TO_NAME], t[T.FROM], t[T.FROM_NAME], amt, '', 'คืนจาก ' + txId, txId, ST.ACTIVE];
+  writeTx_([row]);
+  return { tx: txOut_(row) };
+}
+
+// ---------------- แอดมิน ----------------
+function adminLogin_(r) {
+  const c = getConfig_();
+  if (!c.adminHash) fail_('ยังไม่ได้ตั้งรหัสแอดมิน (เมนู Green Baht ใน Google Sheet)');
+  if (hash_(String(r.password || '')) !== c.adminHash) { Utilities.sleep(800); fail_('รหัสแอดมินไม่ถูกต้อง'); }
+  return { token: newToken_({ role: 'admin' }) };
+}
+
+function adminDashboard_() {
+  const c = getConfig_();
+  const { rows: users, byId } = readUsers_();
+  const valid = users.filter(r => r[U.ID]);
+  const tx = readTx_().rows;
+  const transfers = tx.filter(t => t[T.TYPE] === TYPE.TRANSFER && t[T.STATUS] === ST.ACTIVE);
+  const participants = {}, partners = {};
+  let circulation = 0, cross = 0;
+  transfers.forEach(t => {
+    participants[t[T.FROM]] = 1; participants[t[T.TO]] = 1;
+    circulation += num_(t[T.AMT]);
+    const a = byId[t[T.FROM]], b = byId[t[T.TO]];
+    if (a && b && String(a.r[U.DEPT]) !== String(b.r[U.DEPT])) cross++;
+    (partners[t[T.FROM]] = partners[t[T.FROM]] || {})[t[T.TO]] = 1;
+    (partners[t[T.TO]] = partners[t[T.TO]] || {})[t[T.FROM]] = 1;
+  });
+  const n = valid.length || 1;
+  const avgPartners = Object.values(partners).reduce((s, p) => s + Object.keys(p).length, 0) / n;
+  const recent = tx.slice(-30).reverse().map(t => txOut_(t));
+  return {
+    config: { initialBalance: num_(c.initialBalance), marketOpen: bool_(c.marketOpen), everOpened: bool_(c.everOpened), granted: bool_(c.granted), sheetUrl: SpreadsheetApp.getActive().getUrl() },
+    kpi: {
+      users: valid.length,
+      participants: Object.keys(participants).length,
+      participationRate: Object.keys(participants).length / n,
+      circulation, txCount: transfers.length,
+      crossDeptRate: transfers.length ? cross / transfers.length : 0,
+      avgPartners,
+      locked: valid.filter(r => r[U.STATUS] === USER_ST.LOCKED).length
+    },
+    recent
+  };
+}
+
+function setMarket_(r) {
+  return withLock_(() => {
+    const open = !!r.open;
+    const c = getConfig_();
+    if (open && !bool_(c.granted)) fail_('ยังไม่ได้แจกยอดตั้งต้น กรุณาแจกก่อนเปิดตลาด');
+    setConfig_('marketOpen', open);
+    if (open) setConfig_('everOpened', true);
+    return { marketOpen: open };
+  });
+}
+
+/** แจกยอดตั้งต้นให้ทุกคนพร้อมกัน (ทำได้ครั้งเดียว) */
+function grantInitial_() {
+  return withLock_(() => {
+    const c = getConfig_();
+    if (bool_(c.granted)) fail_('แจกยอดตั้งต้นไปแล้ว');
+    const amt = num_(c.initialBalance);
+    if (amt <= 0) fail_('ยอดตั้งต้นต้องมากกว่า 0');
+    const n = massCredit_(amt, TYPE.GRANT, 'ยอดตั้งต้น');
+    setConfig_('granted', true);
+    return { count: n, amount: amt };
+  });
+}
+
+/** เพิ่ม/ลดยอดทุกคนเท่ากัน คืนจำนวนคน */
+function massCredit_(amt, type, note) {
+  const { sh, rows } = readUsers_();
+  const active = rows.map((r, i) => ({ r, i })).filter(x => x.r[U.ID]);
+  if (!active.length) fail_('ยังไม่มีผู้ใช้ในระบบ');
+  const bal = rows.map(r => [r[U.ID] ? num_(r[U.BAL]) + amt : r[U.BAL]]);
+  if (amt < 0 && bal.some((b, i) => rows[i][U.ID] && b[0] < 0)) fail_('มีผู้ใช้ที่ยอดจะติดลบ ไม่สามารถลดยอดได้');
+  sh.getRange(2, U.BAL + 1, rows.length, 1).setValues(bal);
+  const ids = nextTxIds_(active.length);
+  const now = new Date();
+  const txRows = active.map((x, k) => amt >= 0
+    ? [ids[k], now, type, SYSTEM, 'ทีมงาน', x.r[U.ID], x.r[U.NAME], amt, 0, note, '', ST.ACTIVE]
+    : [ids[k], now, type, x.r[U.ID], x.r[U.NAME], SYSTEM, 'ทีมงาน', -amt, 0, note, '', ST.ACTIVE]);
+  writeTx_(txRows);
+  return active.length;
+}
+
+function setInitial_(r) {
+  const val = Number(r.amount);
+  if (!Number.isInteger(val) || val < 1) fail_('ยอดตั้งต้นต้องเป็นจำนวนเต็มอย่างน้อย 1');
+  return withLock_(() => {
+    const c = getConfig_();
+    const old = num_(c.initialBalance);
+    if (!bool_(c.granted)) { setConfig_('initialBalance', val); return { initialBalance: val, adjusted: 0 }; }
+    if (bool_(c.everOpened)) fail_('ตลาดเปิดไปแล้ว เปลี่ยนยอดตั้งต้นไม่ได้ ใช้ "เพิ่มโบนัสทุกคน" แทน');
+    const diff = val - old;
+    if (diff === 0) return { initialBalance: val, adjusted: 0 };
+    const n = massCredit_(diff, TYPE.INITIAL_ADJ, 'ปรับยอดตั้งต้น ' + old + ' → ' + val);
+    setConfig_('initialBalance', val);
+    return { initialBalance: val, adjusted: n, diff };
+  });
+}
+
+function bonus_(r) {
+  const amt = Number(r.amount);
+  if (!Number.isInteger(amt) || amt < 1) fail_('โบนัสต้องเป็นจำนวนเต็มอย่างน้อย 1');
+  return withLock_(() => {
+    if (!bool_(getConfig_().granted)) fail_('ยังไม่ได้แจกยอดตั้งต้น');
+    const n = massCredit_(amt, TYPE.BONUS, String(r.note || 'โบนัส').slice(0, 100));
+    return { count: n, amount: amt };
+  });
+}
+
+function reverse_(r) {
+  return withLock_(() => undoTransfer_(r.txId, null, TYPE.REVERSE, ST.REVERSED));
+}
+
+function adjust_(r) {
+  const empId = id_(r.empId || '');
+  const amt = Number(r.amount);
+  if (!Number.isInteger(amt) || amt === 0) fail_('จำนวนต้องเป็นจำนวนเต็ม และไม่เป็น 0');
+  const note = String(r.note || '').trim();
+  if (!note) fail_('กรุณาใส่เหตุผลการปรับยอด');
+  return withLock_(() => {
+    const { sh, byId } = readUsers_();
+    const u = byId[empId];
+    if (!u) fail_('ไม่พบผู้ใช้');
+    const nb = num_(u.r[U.BAL]) + amt;
+    if (nb < 0) fail_('ยอดจะติดลบ');
+    sh.getRange(u.row, U.BAL + 1).setValue(nb);
+    const [id] = nextTxIds_(1);
+    const row = amt > 0 ? [id, new Date(), TYPE.ADJUST, SYSTEM, 'ทีมงาน', empId, u.r[U.NAME], amt, 0, note, '', ST.ACTIVE]
+      : [id, new Date(), TYPE.ADJUST, empId, u.r[U.NAME], SYSTEM, 'ทีมงาน', -amt, 0, note, '', ST.ACTIVE];
+    writeTx_([row]);
+    return { balance: nb };
+  });
+}
+
+function resetPin_(r) {
+  const empId = id_(r.empId || '');
+  const pin = String(r.pin || '');
+  if (!/^\d{6}$/.test(pin)) fail_('PIN ต้องเป็นตัวเลข 6 หลัก');
+  return withLock_(() => {
+    const { sh, byId } = readUsers_();
+    const u = byId[empId];
+    if (!u) fail_('ไม่พบผู้ใช้');
+    sh.getRange(u.row, U.PIN + 1).setValue(hash_(pin));
+    sh.getRange(u.row, U.FAIL + 1).setValue(0);
+    if (u.r[U.STATUS] === USER_ST.LOCKED) sh.getRange(u.row, U.STATUS + 1).setValue(USER_ST.ACTIVE);
+    return { empId };
+  });
+}
+
+function setStatus_(r) {
+  const empId = id_(r.empId || '');
+  const status = r.status;
+  if ([USER_ST.ACTIVE, USER_ST.SUSPENDED].indexOf(status) < 0) fail_('สถานะไม่ถูกต้อง');
+  return withLock_(() => {
+    const { sh, byId } = readUsers_();
+    const u = byId[empId];
+    if (!u) fail_('ไม่พบผู้ใช้');
+    sh.getRange(u.row, U.STATUS + 1).setValue(status);
+    sh.getRange(u.row, U.FAIL + 1).setValue(0);
+    return { empId, status };
+  });
+}
+
+function findUsers_(r) {
+  const q = String(r.q || '').trim().toLowerCase();
+  const { rows } = readUsers_();
+  const out = rows.filter(x => x[U.ID] && (!q || [x[U.ID], x[U.NAME], x[U.NICK], x[U.GROUP], x[U.DEPT]].some(v => String(v).toLowerCase().indexOf(q) >= 0)))
+    .slice(0, 50).map(profile_);
+  return { users: out };
+}
+
+function txList_(r) {
+  const q = String(r.q || '').trim().toLowerCase();
+  const rows = readTx_().rows;
+  const out = [];
+  for (let i = rows.length - 1; i >= 0 && out.length < 100; i--) {
+    const t = rows[i];
+    if (!q || [t[T.ID], t[T.FROM], t[T.FROM_NAME], t[T.TO], t[T.TO_NAME], t[T.NOTE]].some(v => String(v).toLowerCase().indexOf(q) >= 0)) out.push(txOut_(t));
+  }
+  return { items: out };
+}
+
+// ---------------- Import ----------------
+function readImport_() {
+  const sh = sheet_(SH.IMPORT);
+  const last = sh.getLastRow();
+  const rows = last > 1 ? sh.getRange(2, 1, last - 1, IMPORT_HEAD.length).getValues() : [];
+  const existing = readUsers_().byId;
+  const seen = {};
+  const valid = [], errors = [], dupes = [];
+  rows.forEach((x, i) => {
+    const line = i + 2;
+    if (x.every(v => String(v).trim() === '')) return;
+    let id = id_(x[0]), pin = String(x[5]).trim();
+    if (!USERNAME_RE.test(id)) errors.push({ line, msg: USERNAME_MSG + ' (' + id + ')' });
+    else if (!String(x[1]).trim()) errors.push({ line, msg: 'ไม่มีชื่อ-นามสกุล' });
+    else if (!/^\d{6}$/.test(pin)) errors.push({ line, msg: /^\d{1,5}$/.test(pin) ? 'PIN ไม่ครบ 6 หลัก เลข 0 ข้างหน้าอาจหาย ตั้งคอลัมน์เป็น Text' : 'PIN ต้องเป็นตัวเลข 6 หลัก' });
+    else if (seen[id]) errors.push({ line, msg: 'User name ' + id + ' ซ้ำในไฟล์ (แถว ' + seen[id] + ')' });
+    else {
+      seen[id] = line;
+      const rec = { line, empId: id, name: String(x[1]).trim(), nickname: String(x[2]).trim(), dept: String(x[3]).trim(), group: String(x[4]).trim(), pin };
+      if (existing[id]) dupes.push(rec); else valid.push(rec);
+    }
+  });
+  return { valid, dupes, errors, existing };
+}
+
+function importPreview_() {
+  const { valid, dupes, errors } = readImport_();
+  const strip = a => a.map(x => ({ line: x.line, empId: x.empId, name: x.name, nickname: x.nickname, dept: x.dept, group: x.group }));
+  return { newUsers: strip(valid), existingUsers: strip(dupes), errors };
+}
+
+/** mode: 'skip' = ข้ามคนที่มีอยู่แล้ว, 'update' = อัปเดตชื่อ/แผนก/กลุ่ม/PIN ของคนที่มีอยู่ */
+function importCommit_(r) {
+  const mode = r.mode === 'update' ? 'update' : 'skip';
+  return withLock_(() => {
+    const { valid, dupes, errors, existing } = readImport_();
+    if (errors.length) fail_('ไฟล์ยังมีข้อผิดพลาด ' + errors.length + ' แถว กรุณาแก้ก่อน');
+    const c = getConfig_();
+    const granted = bool_(c.granted);
+    const init = num_(c.initialBalance);
+    const ush = sheet_(SH.USERS);
+    const newRows = valid.map(x => [x.empId, x.name, x.nickname, x.dept, x.group, hash_(x.pin), granted ? init : 0, 0, USER_ST.ACTIVE, 0]);
+    if (newRows.length) {
+      const start = ush.getLastRow() + 1;
+      ush.getRange(start, 1, newRows.length, 1).setNumberFormat('@');
+      ush.getRange(start, 1, newRows.length, USER_HEAD.length).setValues(newRows);
+    }
+    if (granted && valid.length) {
+      const ids = nextTxIds_(valid.length);
+      const now = new Date();
+      const tx = valid.map((x, k) => [ids[k], now, TYPE.GRANT, SYSTEM, 'ทีมงาน', x.empId, x.name, init, 0, 'ยอดตั้งต้น (เพิ่มภายหลัง)', '', ST.ACTIVE]);
+      writeTx_(tx);
+    }
+    let updated = 0;
+    if (mode === 'update') dupes.forEach(x => {
+      const u = existing[x.empId];
+      ush.getRange(u.row, U.NAME + 1, 1, 5).setValues([[x.name, x.nickname, x.dept, x.group, hash_(x.pin)]]);
+      updated++;
+    });
+    // ลบข้อมูลในชีต Import (รวม PIN ตัวจริง) หลังนำเข้าเสร็จ
+    const ish = sheet_(SH.IMPORT);
+    if (ish.getLastRow() > 1) ish.getRange(2, 1, ish.getLastRow() - 1, IMPORT_HEAD.length).clearContent();
+    return { added: valid.length, updated, skipped: mode === 'skip' ? dupes.length : 0 };
+  });
+}
