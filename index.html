@@ -24,9 +24,6 @@
   .balance { border: 1.5px solid var(--gold); background: #FBF8F1; border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 4px; }
   .balance .amt { font-family: Prompt, sans-serif; font-size: 42px; font-weight: 600; line-height: 1.1; }
   .balance .cur { font-family: Prompt, sans-serif; font-size: 20px; font-weight: 600; color: var(--gold-dark); }
-  .sold { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--grey); }
-  .sold i { width: 22px; height: 8px; border-radius: 4px; background: var(--line); display: inline-block; }
-  .sold i.on { background: var(--green); }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .list { background: var(--white); border-radius: 16px; padding: 4px 16px; }
   .row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #EEEAE0; }
@@ -80,8 +77,8 @@
       <div class="muted" id="eventName">กรีนบาท</div>
     </div>
     <form id="loginForm" style="display:flex;flex-direction:column;gap:16px;margin-top:12px" autocomplete="off">
-      <label class="field">รหัสพนักงาน
-        <input id="empId" inputmode="numeric" pattern="\d{8}" maxlength="8" placeholder="ตัวเลข 8 หลัก" required>
+      <label class="field">User name
+        <input id="empId" maxlength="30" placeholder="User name" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
       </label>
       <label class="field">PIN 6 หลัก
         <input id="pinLogin" class="pin" type="password" inputmode="numeric" pattern="\d{6}" maxlength="6" placeholder="••••••" required>
@@ -109,7 +106,6 @@
           <span class="chip" id="hMarket"></span>
         </div>
         <div style="display:flex;align-items:baseline;gap:8px"><span class="amt" id="hBal">–</span><span class="cur">G฿</span></div>
-        <div class="sold" id="hSold"></div>
       </div>
       <div class="grid2">
         <button class="btn primary" data-go="scan">
@@ -145,14 +141,9 @@
         </div>
       </div>
       <form id="reqForm" class="card" style="padding:16px;display:flex;flex-direction:column;gap:12px">
-        <div class="grid2">
-          <label class="field">ราคา (G฿)
-            <input id="reqAmt" type="number" inputmode="numeric" min="1" step="1" placeholder="ไม่กำหนด">
-          </label>
-          <label class="field">จำนวนชิ้น
-            <select id="reqItems"></select>
-          </label>
-        </div>
+        <label class="field">ราคา (G฿)
+          <input id="reqAmt" type="number" inputmode="numeric" min="1" step="1" placeholder="ไม่กำหนด">
+        </label>
         <div class="grid2">
           <button class="btn primary" type="submit">อัปเดต QR</button>
           <button class="btn" type="button" id="reqClear">ล้างราคา</button>
@@ -171,7 +162,7 @@
       <div class="card" style="padding:16px;display:flex;flex-direction:column;gap:10px">
         <b>สแกนไม่ได้? ค้นหาผู้รับ</b>
         <form id="searchForm" style="display:flex;gap:8px">
-          <input id="searchQ" style="flex:1;height:48px;border-radius:12px;border:1px solid #D6CFBE;background:#FAF8F3;padding:0 14px" placeholder="ชื่อ ชื่อเล่น หรือรหัสพนักงาน" aria-label="ค้นหาผู้รับ">
+          <input id="searchQ" style="flex:1;height:48px;border-radius:12px;border:1px solid #D6CFBE;background:#FAF8F3;padding:0 14px" placeholder="ชื่อ ชื่อเล่น หรือ User name" aria-label="ค้นหาผู้รับ">
           <button class="btn primary" type="submit">ค้นหา</button>
         </form>
         <div class="results" id="searchRes"></div>
@@ -191,14 +182,9 @@
           <span class="muted" style="font-size:12px" id="pMeta"></span>
         </div>
       </div>
-      <div class="grid2">
-        <label class="field">จำนวนเงิน (G฿)
-          <input id="pAmt" type="number" inputmode="numeric" min="1" step="1" required>
-        </label>
-        <label class="field">จำนวนชิ้น
-          <select id="pItems"></select>
-        </label>
-      </div>
+      <label class="field">จำนวนเงิน (G฿)
+        <input id="pAmt" type="number" inputmode="numeric" min="1" step="1" required>
+      </label>
       <div class="muted" style="font-size:13px;text-align:center" id="pAfter"></div>
       <label class="field">บันทึก (ไม่บังคับ)
         <input id="pNote" maxlength="100" placeholder="เช่น เสื้อแจ็กเก็ต">
@@ -244,8 +230,7 @@
 (function () {
   const { api, store, fmt, time, dateTime, esc, initials, toast } = GB;
   const $ = id => document.getElementById(id);
-  const S = { token: store.get('gb_token'), user: null, market: { open: false }, recent: [], payTo: null, req: { amount: '', items: 1 }, scanner: null, pollTimer: null, seen: {}, histFilter: 'all', history: [] };
-  const MAX = 3;
+  const S = { token: store.get('gb_token'), user: null, market: { open: false }, recent: [], payTo: null, req: { amount: '' }, scanner: null, pollTimer: null, seen: {}, histFilter: 'all', history: [] };
   $('eventName').textContent = 'กรีนบาท · ' + (window.GB_CONFIG.EVENT_NAME || '');
 
   // ---------- navigation ----------
@@ -276,7 +261,7 @@
     const btn = $('loginBtn'); btn.disabled = true; btn.textContent = 'กำลังเข้าสู่ระบบ…';
     $('loginErr').classList.add('hidden');
     try {
-      const r = await api('login', { empId: $('empId').value.trim(), pin: $('pinLogin').value });
+      const r = await api('login', { empId: $('empId').value.trim().toLowerCase(), pin: $('pinLogin').value });
       S.token = r.token; store.set('gb_token', r.token);
       S.user = r.user; $('pinLogin').value = '';
       await refresh(); go('home');
@@ -299,7 +284,7 @@
     const isIn = t.direction === 'in';
     const who = isIn ? (t.fromId === 'SYSTEM' ? t.fromName : 'รับจาก ' + t.fromName) : (t.toId === 'SYSTEM' ? t.toName : 'จ่ายให้ ' + t.toName);
     const label = t.type === 'โอน' ? who : t.type + (t.note && t.note !== t.type && t.type !== 'คืนเงิน' && t.type !== 'กลับรายการ' ?' · ' + t.note : '');
-    const meta = [dateTime(t.time), t.items && t.type === 'โอน' ? t.items + ' ชิ้น' : '', t.type === 'โอน' ? t.note : '', t.id].filter(Boolean).join(' · ');
+    const meta = [dateTime(t.time), t.type === 'โอน' ? t.note : '', t.id].filter(Boolean).join(' · ');
     const status = t.status !== 'ปกติ' ? ' <span class="tag">' + esc(t.status) + '</span>' : '';
     const refund = withRefund && isIn && t.type === 'โอน' && t.status === 'ปกติ' && S.market.open
       ? '<button class="btn sm" data-refund="' + esc(t.id) + '" style="margin-top:6px;align-self:flex-start">คืนเงินรายการนี้</button>' : '';
@@ -312,44 +297,35 @@
     if (!S.user) return;
     const u = S.user;
     $('hName').textContent = u.name + (u.nickname ? ' (' + u.nickname + ')' : '');
-    $('hMeta').textContent = 'รหัส ' + u.empId + ' · กลุ่ม ' + u.group;
+    $('hMeta').textContent = 'User: ' + u.empId + (u.dept ? ' · ' + u.dept : '');
     $('hBal').textContent = fmt(u.balance);
     chip($('hMarket'), S.market.open);
     $('hClosed').classList.toggle('hidden', S.market.open);
-    let bars = ''; for (let i = 0; i < MAX; i++) bars += '<i class="' + (i < u.sold ? 'on' : '') + '"></i>';
-    $('hSold').innerHTML = bars + '<span>ขายแล้ว ' + u.sold + '/' + MAX + ' ชิ้น</span>';
     $('hRecent').innerHTML = S.recent.length ? S.recent.slice(0, 5).map(t => txRow(t)).join('') : '<div class="center muted">ยังไม่มีรายการ</div>';
   }
   $('refreshBtn').addEventListener('click', async () => { try { await refresh(); renderHome(); toast('อัปเดตแล้ว'); } catch (e) { handleErr(e); } });
 
   // ---------- receive ----------
-  function qrText() { return 'GB1|' + S.user.empId + '|' + (S.req.amount || '') + '|' + (S.req.items || 1); }
+  function qrText() { return 'GB1|' + S.user.empId + '|' + (S.req.amount || '') + '|'; }
   function drawQR() {
     const el = $('qr'); el.innerHTML = '';
     new QRCode(el, { text: qrText(), width: 220, height: 220, correctLevel: QRCode.CorrectLevel.M });
     $('rReq').innerHTML = S.req.amount
-      ? '<div class="muted" style="font-size:12px">ราคาที่ขอรับ</div><div class="num" style="font-size:26px;font-weight:600">' + fmt(S.req.amount) + ' <span style="color:var(--gold-dark)">G฿</span></div><div class="muted" style="font-size:12px">' + S.req.items + ' ชิ้น</div>'
-      : '<div class="muted" style="font-size:13px">ยังไม่กำหนดราคา ผู้ซื้อกรอกเอง · ' + S.req.items + ' ชิ้น</div>';
-  }
-  function itemOptions(sel, left, val) {
-    sel.innerHTML = '';
-    for (let i = 1; i <= Math.max(1, left); i++) sel.innerHTML += '<option value="' + i + '"' + (i === val ? ' selected' : '') + '>' + i + ' ชิ้น</option>';
+      ? '<div class="muted" style="font-size:12px">ราคาที่ขอรับ</div><div class="num" style="font-size:26px;font-weight:600">' + fmt(S.req.amount) + ' <span style="color:var(--gold-dark)">G฿</span></div>'
+      : '<div class="muted" style="font-size:13px">ยังไม่กำหนดราคา ผู้ซื้อกรอกเอง</div>';
   }
   function openReceive() {
     const u = S.user;
-    $('rName').textContent = u.name; $('rId').textContent = 'รหัส ' + u.empId;
-    const left = MAX - u.sold;
-    S.req.items = Math.min(S.req.items, Math.max(1, left));
-    itemOptions($('reqItems'), left, S.req.items);
+    $('rName').textContent = u.name; $('rId').textContent = 'User: ' + u.empId;
     $('reqAmt').value = S.req.amount || '';
-    $('rHint').textContent = left <= 0 ? 'คุณขายครบ 3 ชิ้นแล้ว รับเงินค่าของเพิ่มไม่ได้' : 'ให้ผู้ซื้อสแกน QR นี้ เงินเข้าแล้วจะแจ้งที่หน้านี้';
+    $('rHint').textContent = 'ให้ผู้ซื้อสแกน QR นี้ เงินเข้าแล้วจะแจ้งที่หน้านี้';
     drawQR(); startPoll();
   }
   $('reqForm').addEventListener('submit', e => {
     e.preventDefault();
     const a = $('reqAmt').value.trim();
     if (a && (!/^\d+$/.test(a) || Number(a) < 1)) { toast('ราคาต้องเป็นจำนวนเต็มอย่างน้อย 1', 'bad'); return; }
-    S.req.amount = a ? Number(a) : ''; S.req.items = Number($('reqItems').value); drawQR();
+    S.req.amount = a ? Number(a) : ''; drawQR();
   });
   $('reqClear').addEventListener('click', () => { S.req.amount = ''; $('reqAmt').value = ''; drawQR(); });
 
@@ -388,35 +364,32 @@
   }
   async function onScan(text) {
     const p = String(text).split('|');
-    if (p[0] !== 'GB1' || !/^\d{8}$/.test(p[1])) { $('scanMsg').textContent = 'QR นี้ไม่ใช่ QR รับเงิน Green Baht'; return; }
+    if (p[0] !== 'GB1' || !/^[a-z0-9._-]{3,30}$/.test(p[1])) { $('scanMsg').textContent = 'QR นี้ไม่ใช่ QR รับเงิน Green Baht'; return; }
     stopScan();
-    await choosePayee(p[1], p[2] ? Number(p[2]) : '', p[3] ? Number(p[3]) : 1);
+    await choosePayee(p[1], p[2] ? Number(p[2]) : '');
   }
   $('searchForm').addEventListener('submit', async e => {
     e.preventDefault();
     const res = $('searchRes'); res.innerHTML = '<div class="center"><div class="spinner"></div></div>';
     try {
       const r = await api('search', { token: S.token, q: $('searchQ').value.trim() });
-      res.innerHTML = r.users.length ? r.users.map(u => '<button type="button" data-pick="' + esc(u.empId) + '"><b>' + esc(u.name) + (u.nickname ? ' (' + esc(u.nickname) + ')' : '') + '</b><small class="muted">รหัส ' + esc(u.empId) + ' · ' + esc(u.dept) + '</small></button>').join('') : '<div class="muted" style="padding:10px 0">ไม่พบผู้ใช้</div>';
+      res.innerHTML = r.users.length ? r.users.map(u => '<button type="button" data-pick="' + esc(u.empId) + '"><b>' + esc(u.name) + (u.nickname ? ' (' + esc(u.nickname) + ')' : '') + '</b><small class="muted">User: ' + esc(u.empId) + ' · ' + esc(u.dept) + '</small></button>').join('') : '<div class="muted" style="padding:10px 0">ไม่พบผู้ใช้</div>';
     } catch (err) { res.innerHTML = ''; handleErr(err); }
   });
-  $('searchRes').addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) { stopScan(); choosePayee(b.dataset.pick, '', 1); } });
+  $('searchRes').addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) { stopScan(); choosePayee(b.dataset.pick, ''); } });
 
-  async function choosePayee(empId, amount, items) {
+  async function choosePayee(empId, amount) {
     try {
       const r = await api('lookup', { token: S.token, empId });
       S.payTo = r.user;
       const u = r.user;
       $('pAvatar').textContent = initials(u.nickname || u.name);
       $('pName').textContent = u.name + (u.nickname ? ' (' + u.nickname + ')' : '');
-      $('pMeta').textContent = 'รหัส ' + u.empId + ' · ' + (u.dept || '') + ' · ขายได้อีก ' + u.soldLeft + ' ชิ้น';
+      $('pMeta').textContent = 'User: ' + u.empId + ' · ' + (u.dept || '');
       $('pAmt').value = amount || ''; $('pAmt').readOnly = !!amount;
-      itemOptions($('pItems'), u.soldLeft, Math.min(items || 1, Math.max(1, u.soldLeft)));
-      $('pItems').disabled = !!amount;
       $('pNote').value = ''; $('pPin').value = ''; $('payErr').classList.add('hidden');
       updateAfter();
       go('pay');
-      if (u.soldLeft <= 0) { $('payErr').textContent = 'ผู้ขายคนนี้ขายครบ 3 ชิ้นแล้ว'; $('payErr').classList.remove('hidden'); }
     } catch (err) { handleErr(err); if (S.screen === 'scan') openScan(); }
   }
   function updateAfter() {
@@ -432,7 +405,7 @@
     const btn = $('payBtn'); btn.disabled = true; btn.textContent = 'กำลังจ่าย…';
     $('payErr').classList.add('hidden');
     try {
-      const r = await api('pay', { token: S.token, toId: S.payTo.empId, amount: Number($('pAmt').value), items: Number($('pItems').value), note: $('pNote').value.trim(), pin: $('pPin').value });
+      const r = await api('pay', { token: S.token, toId: S.payTo.empId, amount: Number($('pAmt').value), note: $('pNote').value.trim(), pin: $('pPin').value });
       $('pPin').value = '';
       renderSlip(r.slip, r.balance);
       refresh().catch(() => {});
@@ -447,7 +420,7 @@
   function renderSlip(t, bal) {
     $('slipCard').innerHTML = '<div class="band"><span class="num">G฿ Green Baht</span><span style="font-size:13px">สลิปการโอน</span></div>'
       + '<div style="padding:20px 18px;display:flex;flex-direction:column;gap:14px">'
-      + '<div style="text-align:center"><div class="bigamt">' + fmt(t.amount) + ' <span style="color:var(--gold-dark);font-size:20px">G฿</span></div><div class="muted" style="font-size:13px">' + t.items + ' ชิ้น' + (t.note ? ' · ' + esc(t.note) : '') + '</div></div>'
+      + '<div style="text-align:center"><div class="bigamt">' + fmt(t.amount) + ' <span style="color:var(--gold-dark);font-size:20px">G฿</span></div><div class="muted" style="font-size:13px">' + esc(t.note || '') + '</div></div>'
       + '<div style="background:var(--cream);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px">'
       + '<div class="kv"><span>จาก</span><b>' + esc(t.fromName) + ' · ' + esc(t.fromId) + '</b></div>'
       + '<div class="kv"><span>ถึง</span><b>' + esc(t.toName) + ' · ' + esc(t.toId) + '</b></div></div>'
@@ -475,7 +448,7 @@
   }));
   $('histList').addEventListener('click', async e => {
     const b = e.target.closest('[data-refund]'); if (!b) return;
-    if (!confirm('คืนเงินรายการ ' + b.dataset.refund + ' ให้ผู้ซื้อเต็มจำนวน?\nโควตาชิ้นของคุณจะได้คืนด้วย')) return;
+    if (!confirm('คืนเงินรายการ ' + b.dataset.refund + ' ให้ผู้ซื้อเต็มจำนวน?')) return;
     b.disabled = true;
     try { await api('refund', { token: S.token, txId: b.dataset.refund }); toast('คืนเงินเรียบร้อย', 'good'); await refresh(); loadHistory(); }
     catch (err) { b.disabled = false; handleErr(err); }

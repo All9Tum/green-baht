@@ -66,10 +66,8 @@
       <button data-tab="tx">รายการ</button>
       <button data-tab="users">ผู้ใช้</button>
       <button data-tab="import">Import รายชื่อ</button>
-      <button data-tab="score">Waste และคะแนน</button>
     </nav>
     <div style="margin-top:auto;display:flex;flex-direction:column;gap:8px">
-      <a class="btn sm" href="board.html" target="_blank">เปิด Leaderboard</a>
       <a class="btn sm" id="sheetLink" target="_blank">เปิด Google Sheet</a>
       <button class="btn sm" id="logout" style="border-color:var(--line)">ออกจากระบบ</button>
     </div>
@@ -108,8 +106,8 @@
     <section class="tab" id="t-tx">
       <h1>รายการทั้งหมด</h1>
       <div class="panel">
-        <form id="txSearch" class="row"><input class="search" id="txQ" placeholder="เลขที่รายการ ชื่อ หรือรหัสพนักงาน" aria-label="ค้นหารายการ"><button class="btn sm primary">ค้นหา</button></form>
-        <div class="note">กด "กลับรายการ" ได้เฉพาะรายการโอนที่ยังปกติ เงินคืนผู้จ่ายและโควตาชิ้นคืนผู้ขาย แสดงล่าสุด 100 รายการ</div>
+        <form id="txSearch" class="row"><input class="search" id="txQ" placeholder="เลขที่รายการ ชื่อ หรือ User name" aria-label="ค้นหารายการ"><button class="btn sm primary">ค้นหา</button></form>
+        <div class="note">กด "กลับรายการ" ได้เฉพาะรายการโอนที่ยังปกติ เงินคืนผู้จ่าย แสดงล่าสุด 100 รายการ</div>
         <div class="tablewrap" id="txTable"></div>
       </div>
     </section>
@@ -118,7 +116,7 @@
     <section class="tab" id="t-users">
       <h1>ผู้ใช้</h1>
       <div class="panel">
-        <form id="userSearch" class="row"><input class="search" id="userQ" placeholder="ชื่อ รหัส กลุ่ม หรือแผนก (เว้นว่าง = ทั้งหมด)" aria-label="ค้นหาผู้ใช้"><button class="btn sm primary">ค้นหา</button></form>
+        <form id="userSearch" class="row"><input class="search" id="userQ" placeholder="ชื่อ User name กลุ่ม หรือแผนก (เว้นว่าง = ทั้งหมด)" aria-label="ค้นหาผู้ใช้"><button class="btn sm primary">ค้นหา</button></form>
         <div class="tablewrap" id="userTable"></div>
       </div>
     </section>
@@ -129,7 +127,7 @@
       <div class="panel">
         <h3>ขั้นตอน</h3>
         <ol style="margin:0;padding-left:20px;line-height:1.8">
-          <li>เปิดไฟล์ Excel template กรอกรายชื่อ (รหัส 8 หลัก, ชื่อ, ชื่อเล่น, แผนก, กลุ่ม, PIN 6 หลัก)</li>
+          <li>เปิดไฟล์ Excel template กรอกรายชื่อ (User name, ชื่อ, ชื่อเล่น, แผนก, กลุ่ม (ไม่บังคับ), PIN 6 หลัก)</li>
           <li>คัดลอกข้อมูลทั้งหมด (ไม่รวมหัวตาราง) ไปวางในชีต <b>Import</b> ของ Google Sheet ตั้งแต่แถว 2 (คลิกขวา → วางพิเศษ → วางเฉพาะค่า)</li>
           <li>กด "ตรวจสอบข้อมูล" ด้านล่าง แก้แถวที่ผิดจนไม่มี error แล้วกด "นำเข้า"</li>
           <li>หลังนำเข้า ระบบจะลบข้อมูลในชีต Import (รวม PIN ตัวจริง) ให้อัตโนมัติ</li>
@@ -139,22 +137,6 @@
       </div>
     </section>
 
-    <!-- Waste และคะแนน -->
-    <section class="tab" id="t-score">
-      <h1>Waste และคะแนนกลุ่ม</h1>
-      <div class="panel">
-        <h3>ค่าแปลงคาร์บอน (x)</h3>
-        <div class="row">
-          <label class="field">kgCO2e ต่อน้ำหนัก waste 1 กก.<input type="number" min="0" step="any" id="factor" placeholder="ยังไม่กำหนด"></label>
-          <button class="btn primary" id="factorSave">บันทึกค่า x</button>
-        </div>
-        <div class="note">คะแนนกลุ่ม = (ยอด G฿ รวมของกลุ่ม − น้ำหนัก waste × x) ÷ จำนวนสมาชิก · 1 kgCO2e = 1 G฿</div>
-      </div>
-      <div class="panel">
-        <h3>กรอกน้ำหนัก waste รายกลุ่ม (หลังปิดตลาด)</h3>
-        <div class="tablewrap" id="groupTable"></div>
-      </div>
-    </section>
   </main>
 </div>
 
@@ -194,7 +176,6 @@
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.id === 't-' + b.dataset.tab));
     if (b.dataset.tab === 'tx') loadTx();
     if (b.dataset.tab === 'users') loadUsers();
-    if (b.dataset.tab === 'score') loadDash();
   });
 
   // ---------- ภาพรวม ----------
@@ -212,17 +193,13 @@
     $('initNote').textContent = !c.granted ? 'ยังไม่แจก: เปลี่ยนยอดได้อิสระ' : (c.everOpened ? 'ตลาดเปิดแล้ว: เปลี่ยนยอดตั้งต้นไม่ได้ ใช้โบนัสแทน' : 'แจกแล้วแต่ยังไม่เปิดตลาด: เปลี่ยนยอดแล้วระบบจะปรับทุกคนตามส่วนต่าง');
     const K = [
       ['ผู้ใช้ทั้งหมด', fmtInt(k.users), 'ล็อกอยู่ ' + k.locked + ' คน', false],
-      ['อัตราการเปลี่ยนมือ', pct(k.exchangeRate), fmtInt(k.itemsExchanged) + ' / ' + fmtInt(k.users * 3) + ' ชิ้น · เป้า ≥ 70%', true],
       ['อัตราการเข้าร่วม', pct(k.participationRate), fmtInt(k.participants) + ' คน · เป้า ≥ 90%', true],
       ['ยอดหมุนเวียน', fmt(k.circulation) + ' G฿', fmtInt(k.txCount) + ' รายการ', false],
       ['ซื้อขายข้ามแผนก', pct(k.crossDeptRate), 'เป้า ≥ 60%', false],
-      ['คู่ค้าเฉลี่ยต่อคน', k.avgPartners.toFixed(1) + ' คน', 'เป้า ≥ 3 คน', false],
-      ['ขายครบ 3 ชิ้น', pct(k.fullSellerRate), 'เป้า ≥ 50%', false]
+      ['คู่ค้าเฉลี่ยต่อคน', k.avgPartners.toFixed(1) + ' คน', 'เป้า ≥ 3 คน', false]
     ];
     $('kpis').innerHTML = K.map(x => '<div class="kpi' + (x[3] ? ' main' : '') + '"><span class="l">' + x[0] + '</span><span class="v">' + x[1] + '</span><span class="t">' + x[2] + '</span></div>').join('');
     $('recentTable').innerHTML = txTable(D.recent, false);
-    renderGroups();
-    $('factor').value = c.carbonFactor === null ? '' : c.carbonFactor;
   }
   $('reload').addEventListener('click', () => run($('reload'), loadDash));
 
@@ -251,8 +228,8 @@
   // ---------- รายการ ----------
   function txTable(items, withAction) {
     if (!items.length) return '<div class="note">ยังไม่มีรายการ</div>';
-    return '<table><tr><th>เลขที่</th><th>เวลา</th><th>ประเภท</th><th>ผู้จ่าย</th><th>ผู้รับ</th><th class="r">G฿</th><th class="r">ชิ้น</th><th>สถานะ</th>' + (withAction ? '<th></th>' : '') + '</tr>'
-      + items.map(t => '<tr><td>' + esc(t.id) + '</td><td>' + esc(dateTime(t.time)) + '</td><td>' + esc(t.type) + (t.note ? '<div class="note">' + esc(t.note) + '</div>' : '') + '</td><td>' + esc(t.fromName) + '<div class="note">' + esc(t.fromId) + '</div></td><td>' + esc(t.toName) + '<div class="note">' + esc(t.toId) + '</div></td><td class="r">' + fmt(t.amount) + '</td><td class="r">' + (t.items || '') + '</td><td><span class="pill ' + (t.status === 'ปกติ' ? '' : 'bad') + '">' + esc(t.status) + '</span></td>'
+    return '<table><tr><th>เลขที่</th><th>เวลา</th><th>ประเภท</th><th>ผู้จ่าย</th><th>ผู้รับ</th><th class="r">G฿</th><th>สถานะ</th>' + (withAction ? '<th></th>' : '') + '</tr>'
+      + items.map(t => '<tr><td>' + esc(t.id) + '</td><td>' + esc(dateTime(t.time)) + '</td><td>' + esc(t.type) + (t.note ? '<div class="note">' + esc(t.note) + '</div>' : '') + '</td><td>' + esc(t.fromName) + '<div class="note">' + esc(t.fromId) + '</div></td><td>' + esc(t.toName) + '<div class="note">' + esc(t.toId) + '</div></td><td class="r">' + fmt(t.amount) + '</td><td><span class="pill ' + (t.status === 'ปกติ' ? '' : 'bad') + '">' + esc(t.status) + '</span></td>'
         + (withAction ? '<td>' + (t.type === 'โอน' && t.status === 'ปกติ' ? '<button class="btn sm danger" data-rev="' + esc(t.id) + '">กลับรายการ</button>' : '') + '</td>' : '') + '</tr>').join('') + '</table>';
   }
   async function loadTx() {
@@ -262,7 +239,7 @@
   $('txSearch').addEventListener('submit', e => { e.preventDefault(); loadTx(); });
   $('txTable').addEventListener('click', e => {
     const b = e.target.closest('[data-rev]'); if (!b) return;
-    if (!confirm('กลับรายการ ' + b.dataset.rev + '?\nเงินคืนผู้จ่าย และโควตาชิ้นคืนผู้ขาย')) return;
+    if (!confirm('กลับรายการ ' + b.dataset.rev + '?\nเงินคืนผู้จ่ายเต็มจำนวน')) return;
     run(b, async () => { await call('reverse', { txId: b.dataset.rev }); toast('กลับรายการแล้ว', 'good'); await loadTx(); });
   });
 
@@ -271,8 +248,8 @@
     $('userTable').innerHTML = '<div class="spinner"></div>';
     try {
       const r = await call('findUsers', { q: $('userQ').value });
-      $('userTable').innerHTML = r.users.length ? '<table><tr><th>รหัส</th><th>ชื่อ</th><th>แผนก</th><th>กลุ่ม</th><th class="r">ยอด G฿</th><th class="r">ขายแล้ว</th><th>สถานะ</th><th></th></tr>'
-        + r.users.map(u => '<tr><td>' + esc(u.empId) + '</td><td>' + esc(u.name) + (u.nickname ? '<div class="note">' + esc(u.nickname) + '</div>' : '') + '</td><td>' + esc(u.dept) + '</td><td>' + esc(u.group) + '</td><td class="r">' + fmt(u.balance) + '</td><td class="r">' + u.sold + '/3</td><td><span class="pill ' + (u.status === 'ปกติ' ? 'good' : 'bad') + '">' + esc(u.status) + '</span></td>'
+      $('userTable').innerHTML = r.users.length ? '<table><tr><th>User name</th><th>ชื่อ</th><th>แผนก</th><th>กลุ่ม</th><th class="r">ยอด G฿</th><th>สถานะ</th><th></th></tr>'
+        + r.users.map(u => '<tr><td>' + esc(u.empId) + '</td><td>' + esc(u.name) + (u.nickname ? '<div class="note">' + esc(u.nickname) + '</div>' : '') + '</td><td>' + esc(u.dept) + '</td><td>' + esc(u.group) + '</td><td class="r">' + fmt(u.balance) + '</td><td><span class="pill ' + (u.status === 'ปกติ' ? 'good' : 'bad') + '">' + esc(u.status) + '</span></td>'
           + '<td style="white-space:nowrap"><button class="btn sm" data-act="pin" data-id="' + esc(u.empId) + '">รีเซ็ต PIN</button> <button class="btn sm" data-act="adj" data-id="' + esc(u.empId) + '">ปรับยอด</button> '
           + (u.status === 'ปกติ' ? '<button class="btn sm danger" data-act="sus" data-id="' + esc(u.empId) + '">ระงับ</button>' : '<button class="btn sm" data-act="act" data-id="' + esc(u.empId) + '">ปลดล็อก</button>') + '</td></tr>').join('') + '</table>'
         : '<div class="note">ไม่พบผู้ใช้ ถ้ายังไม่ได้นำเข้า ไปที่แท็บ Import รายชื่อ</div>';
@@ -304,7 +281,7 @@
     if (r.errors.length) h += '<div class="err">แก้ในชีต Import แล้วกดตรวจสอบอีกครั้ง</div><div class="tablewrap"><table><tr><th>แถว</th><th>ปัญหา</th></tr>' + r.errors.map(x => '<tr><td>' + x.line + '</td><td>' + esc(x.msg) + '</td></tr>').join('') + '</table></div>';
     else if (r.newUsers.length || r.existingUsers.length) {
       const all = r.newUsers.slice(0, 20);
-      h += '<div class="tablewrap"><table><tr><th>รหัส</th><th>ชื่อ</th><th>ชื่อเล่น</th><th>แผนก</th><th>กลุ่ม</th></tr>' + all.map(u => '<tr><td>' + esc(u.empId) + '</td><td>' + esc(u.name) + '</td><td>' + esc(u.nickname) + '</td><td>' + esc(u.dept) + '</td><td>' + esc(u.group) + '</td></tr>').join('') + '</table></div>' + (r.newUsers.length > 20 ? '<div class="note">แสดง 20 คนแรก</div>' : '');
+      h += '<div class="tablewrap"><table><tr><th>User name</th><th>ชื่อ</th><th>ชื่อเล่น</th><th>แผนก</th><th>กลุ่ม</th></tr>' + all.map(u => '<tr><td>' + esc(u.empId) + '</td><td>' + esc(u.name) + '</td><td>' + esc(u.nickname) + '</td><td>' + esc(u.dept) + '</td><td>' + esc(u.group) + '</td></tr>').join('') + '</table></div>' + (r.newUsers.length > 20 ? '<div class="note">แสดง 20 คนแรก</div>' : '');
       h += '<div class="row">' + (r.existingUsers.length ? '<label class="field">คนที่มีอยู่แล้ว<select id="impMode"><option value="skip">ข้าม ไม่แก้ไข</option><option value="update">อัปเดตชื่อ แผนก กลุ่ม และ PIN</option></select></label>' : '') + '<button class="btn primary" id="impCommit">นำเข้า</button></div>';
     } else h += '<div class="note">ชีต Import ยังว่าง</div>';
     $('impResult').innerHTML = h;
@@ -315,23 +292,6 @@
       $('impResult').innerHTML = '<div class="pill good" style="align-self:flex-start">นำเข้าแล้ว: เพิ่ม ' + x.added + ' · อัปเดต ' + x.updated + ' · ข้าม ' + x.skipped + '</div>';
       toast('นำเข้าเรียบร้อย', 'good');
     }));
-  }));
-
-  // ---------- Waste และคะแนน ----------
-  function renderGroups() {
-    if (!D) return;
-    $('groupTable').innerHTML = D.groups.length ? '<table><tr><th>อันดับ</th><th>กลุ่ม</th><th class="r">สมาชิก</th><th class="r">ยอด G฿ รวม</th><th>น้ำหนัก waste (กก.)</th><th class="r">คาร์บอน</th><th class="r">คะแนนเฉลี่ยต่อคน</th></tr>'
-      + D.groups.map((g, i) => '<tr><td>' + (i + 1) + '</td><td><b>' + esc(g.group) + '</b></td><td class="r">' + g.members + '</td><td class="r">' + fmt(g.total) + '</td><td><div style="display:flex;gap:6px"><input type="number" min="0" step="0.01" value="' + (g.wasteKg === null ? '' : g.wasteKg) + '" data-g="' + esc(g.group) + '" style="width:110px;height:38px;border-radius:8px;border:1px solid #D6CFBE;padding:0 8px" aria-label="น้ำหนัก waste กลุ่ม ' + esc(g.group) + '"><button class="btn sm" data-save="' + esc(g.group) + '">บันทึก</button></div></td><td class="r">' + (g.carbon === null ? '–' : fmt(g.carbon)) + '</td><td class="r"><b>' + fmt(g.score) + '</b></td></tr>').join('') + '</table>'
-      : '<div class="note">ยังไม่มีกลุ่ม (นำเข้ารายชื่อก่อน)</div>';
-  }
-  $('groupTable').addEventListener('click', e => {
-    const b = e.target.closest('[data-save]'); if (!b) return;
-    const inp = document.querySelector('input[data-g="' + CSS.escape(b.dataset.save) + '"]');
-    run(b, async () => { await call('setWaste', { group: b.dataset.save, kg: inp.value === '' ? '' : Number(inp.value) }); toast('บันทึกน้ำหนักแล้ว', 'good'); await loadDash(); });
-  });
-  $('factorSave').addEventListener('click', () => run($('factorSave'), async () => {
-    const v = $('factor').value;
-    await call('setFactor', { factor: v === '' ? '' : Number(v) }); toast('บันทึกค่า x แล้ว', 'good'); await loadDash();
   }));
 
   // ---------- start ----------
